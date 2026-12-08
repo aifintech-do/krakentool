@@ -10,6 +10,7 @@ license-files = [
     "NOTICE",
     "web/vendor/ag-grid-community.MIT.txt",
     "web/vendor/ag-grid-community.LICENSE.txt",
+    "web/vendor/lightweight-charts.Apache-2.0.txt",
 ]
 classifiers = [
     "License :: OSI Approved :: GNU General Public License v3 or later (GPLv3+)",

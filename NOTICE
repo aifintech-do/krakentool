@@ -74,3 +74,10 @@ enterprise packages are commercial. This repository ships the community
 bundle only (ag-grid-community.min.js and the two community stylesheets).
 AG Grid is a product of AG Grid Ltd. krakentool is not affiliated with,
 sponsored by, or endorsed by AG Grid Ltd.
+
+TradingView Lightweight Charts 5.3.0 draws the browser chart. It is under
+the Apache License 2.0, Copyright (c) 2026 TradingView, Inc. The license is
+web/vendor/lightweight-charts.Apache-2.0.txt. The bundle is
+web/vendor/lightweight-charts.standalone.production.js. Lightweight Charts
+is a product of TradingView, Inc. krakentool is not affiliated with,
+sponsored by, or endorsed by TradingView, Inc.

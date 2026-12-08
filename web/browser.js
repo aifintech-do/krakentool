@@ -2,7 +2,7 @@
  * Copyright (C) 2026 aifintech-do
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * Asks a kdb+ process for catalog, columns, and rows. The grid is AG Grid Community.
+ * Asks a kdb+ process for mode, catalog, columns, rows, and subscribe. The grid is AG Grid Community.
  */
 (function () {
   const statusEl = document.getElementById("status");
@@ -14,10 +14,22 @@
   const autoEl = document.getElementById("auto");
   const gridEl = document.getElementById("grid");
   const chartEl = document.getElementById("chart");
+  const chartEmptyEl = document.getElementById("chart-empty");
+  const themeToggleEl = document.getElementById("theme-toggle");
   const seriesEl = document.getElementById("chart-series");
   const chartSymEl = document.getElementById("chart-sym");
   const chartSymLabel = document.getElementById("chart-sym-label");
   const readoutEl = document.getElementById("chart-readout");
+  const tabLiveEl = document.getElementById("tab-live");
+  const tabHistoryEl = document.getElementById("tab-history");
+  const headingEl = document.getElementById("table-heading");
+  const subscribeBar = document.getElementById("subscribe-bar");
+  const addChannelEl = document.getElementById("add-channel");
+  const bookDepthLabel = document.getElementById("book-depth-label");
+  const ohlcLabel = document.getElementById("ohlc-interval-label");
+  const l3Label = document.getElementById("l3-depth-label");
+  const channelNoteEl = document.getElementById("channel-note");
+  const liveLabel = autoEl.closest("label");
 
   const numeric = new Set(["f", "e", "i", "j", "h"]);
   let socket = null;
@@ -28,9 +40,16 @@
   let timer = 0;
   let gridApi = null;
   let chartMeta = [];
-  let chartPoints = [];
   let chartFrame = 0;
   let chartSymKey = "";
+  let tvChart = null;
+  let tvSeries = [];
+  let timeLabels = new Map();
+  let chartKey = "";
+  let chartSpan = 1;
+  let view = "live";
+  let mode = { live: false, history: false, channels: ["ticker", "trade"] };
+  let activeChannels = ["ticker", "trade"];
 
   function setStatus(text, kind) {
     statusEl.textContent = text;
@@ -60,12 +79,8 @@
     socket = new WebSocket(url);
     socket.onopen = function () {
       setStatus("Connected", "ok");
-      call("mode", null).then(function (mode) {
-        if (mode && mode.live) {
-          autoEl.checked = true;
-          setStatus("Live " + (mode.source || ""), "ok");
-          schedule();
-        }
+      call("mode", null).then(function (result) {
+        applyMode(result || {});
         loadCatalog();
       }).catch(function () {
         loadCatalog();
@@ -121,12 +136,57 @@
     });
   }
 
+  function showChannelFields() {
+    const channel = addChannelEl.value;
+    bookDepthLabel.hidden = channel !== "book";
+    ohlcLabel.hidden = channel !== "ohlc";
+    l3Label.hidden = channel !== "level3";
+  }
+
+  function renderChannels() {
+    channelNoteEl.textContent = activeChannels.length
+      ? "Publishing " + activeChannels.join(", ") + "."
+      : "No live channels yet.";
+  }
+
+  function applyMode(next) {
+    mode = next || mode;
+    activeChannels = Array.isArray(mode.channels) && mode.channels.length
+      ? mode.channels.slice()
+      : activeChannels;
+    renderChannels();
+    tabLiveEl.disabled = !mode.live;
+    tabHistoryEl.disabled = !mode.history;
+    if (view === "live" && !mode.live && mode.history) view = "history";
+    if (view === "history" && !mode.history && mode.live) view = "live";
+    showView();
+  }
+
+  function showView() {
+    const live = view === "live";
+    tabLiveEl.setAttribute("aria-selected", live ? "true" : "false");
+    tabHistoryEl.setAttribute("aria-selected", live ? "false" : "true");
+    headingEl.textContent = live ? "Live" : "History";
+    subscribeBar.hidden = !live;
+    liveLabel.hidden = !live;
+    if (live && mode.live) {
+      autoEl.checked = true;
+      setStatus("Live " + (mode.source || ""), "ok");
+      schedule();
+    } else {
+      autoEl.checked = false;
+      schedule();
+      if (!live) setStatus(mode.history ? "History" : "Connected", "ok");
+    }
+  }
+
   function loadCatalog() {
-    call("catalog", null).then(function (rows) {
+    call("catalog", view).then(function (rows) {
       catalog = Array.isArray(rows) ? rows : [];
       if (!selected && catalog.length) {
-        const trade = catalog.find(function (table) { return table.name === "trade"; });
-        selected = trade && trade.rows ? trade.name : catalog[0].name;
+        const preferredName = view === "history" ? "trades" : "trade";
+        const preferred = catalog.find(function (table) { return table.name === preferredName && table.rows; });
+        selected = preferred ? preferred.name : catalog[0].name;
       }
       if (selected && !catalog.some(function (table) { return table.name === selected; })) {
         selected = catalog.length ? catalog[0].name : "";
@@ -231,9 +291,52 @@
     return value.toFixed(digits);
   }
 
+  function priceFormat(span) {
+    const scale = span > 0 ? span : 1;
+    let precision = 2;
+    if (scale < 10) precision = 4;
+    if (scale < 0.1) precision = 5;
+    if (scale < 0.01) precision = 6;
+    return { type: "price", precision: precision, minMove: Math.pow(10, -precision) };
+  }
+
   function shortTime(value) {
     const text = String(value || "");
     return text.length >= 19 ? text.slice(11, 19) : text;
+  }
+
+  function currentTheme() {
+    return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
+  }
+
+  function chartColors() {
+    const dark = currentTheme() === "dark";
+    return {
+      background: dark ? "#131722" : "#ffffff",
+      text: dark ? "#d1d4dc" : "#1b2430",
+      grid: dark ? "rgba(42, 46, 57, 0.8)" : "#e6ebf0",
+      border: dark ? "#2a2e39" : "#d5dde6",
+      last: dark ? "#d1d4dc" : "#131722",
+    };
+  }
+
+  function applyTheme(theme) {
+    const next = theme === "light" ? "light" : "dark";
+    document.documentElement.setAttribute("data-theme", next);
+    localStorage.setItem("kt-theme", next);
+    themeToggleEl.textContent = next === "dark" ? "Dark" : "Light";
+    themeToggleEl.setAttribute("aria-pressed", next === "dark" ? "true" : "false");
+    if (tvChart) {
+      const colors = chartColors();
+      tvChart.applyOptions({
+        layout: { background: { color: colors.background }, textColor: colors.text },
+        grid: { vertLines: { color: colors.grid }, horzLines: { color: colors.grid } },
+        rightPriceScale: { borderColor: colors.border },
+        timeScale: { borderColor: colors.border },
+      });
+    }
+    chartKey = "";
+    scheduleDraw();
   }
 
   function scheduleDraw() {
@@ -244,20 +347,65 @@
     });
   }
 
-  function drawChart() {
-    const width = chartEl.parentElement.clientWidth || 320;
-    const height = 220;
-    const dpr = window.devicePixelRatio || 1;
-    chartEl.width = Math.floor(width * dpr);
-    chartEl.height = Math.floor(height * dpr);
-    chartEl.style.width = width + "px";
-    chartEl.style.height = height + "px";
-    const ctx = chartEl.getContext("2d");
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, width, height);
-    chartPoints = [];
+  function ensureChart() {
+    if (tvChart || !window.LightweightCharts) return;
+    const colors = chartColors();
+    tvChart = LightweightCharts.createChart(chartEl, {
+      autoSize: true,
+      layout: {
+        background: { color: colors.background },
+        textColor: colors.text,
+        fontFamily: '"Segoe UI", Helvetica, Arial, sans-serif',
+      },
+      grid: {
+        vertLines: { color: colors.grid },
+        horzLines: { color: colors.grid },
+      },
+      rightPriceScale: { borderColor: colors.border },
+      timeScale: { borderColor: colors.border, timeVisible: true, secondsVisible: true },
+      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+      localization: {
+        timeFormatter: function (time) {
+          return timeLabels.get(time) || "";
+        },
+      },
+    });
+    tvChart.subscribeCrosshairMove(function (param) {
+      if (!param || param.time == null || !param.seriesData) {
+        readoutEl.textContent = "The loaded rows, oldest at the left.";
+        return;
+      }
+      const parts = [timeLabels.get(param.time) || ""];
+      tvSeries.forEach(function (entry) {
+        const bar = param.seriesData.get(entry.series);
+        if (!bar) return;
+        if (bar.close != null) {
+          parts.push("O " + formatNum(bar.open, chartSpan) + "  H " + formatNum(bar.high, chartSpan) + "  L " + formatNum(bar.low, chartSpan) + "  C " + formatNum(bar.close, chartSpan));
+        } else if (bar.value != null) {
+          parts.push(entry.name + " " + formatNum(bar.value, chartSpan));
+        }
+      });
+      readoutEl.textContent = parts.filter(Boolean).join("  ");
+    });
+  }
 
+  function clearSeries() {
+    if (!tvChart) return;
+    tvSeries.forEach(function (entry) {
+      tvChart.removeSeries(entry.series);
+    });
+    tvSeries = [];
+  }
+
+  function showChartMessage(text) {
+    chartEmptyEl.hidden = false;
+    chartEmptyEl.textContent = text;
+    clearSeries();
+    chartKey = "";
+    readoutEl.textContent = "The loaded rows, oldest at the left.";
+  }
+
+  function drawChart() {
     const series = seriesEl.value;
     let source = visibleRows();
     syncChartSymbols(source);
@@ -265,32 +413,35 @@
       source = source.filter(function (row) { return String(row.sym || "") === chartSymEl.value; });
     }
     const rows = source.slice().reverse();
-    const plot = rows.map(function (row) {
-      if (series === "ohlc") {
+    const kind = series === "ohlc" ? "ohlc" : series === "quote" ? "quote" : "line";
+    const fields = kind === "quote" ? ["bid", "ask", "lastPx"] : kind === "line" ? [series] : [];
+    const plot = [];
+    rows.forEach(function (row) {
+      if (kind === "ohlc") {
         const open = finite(row.open);
         const high = finite(row.high);
         const low = finite(row.low);
         const close = finite(row.close);
-        if (open === null || high === null || low === null || close === null) return null;
-        return { row: row, values: [open, high, low, close], open: open, high: high, low: low, close: close };
+        if (open === null || high === null || low === null || close === null) return;
+        plot.push({ row: row, open: open, high: high, low: low, close: close, values: [open, high, low, close] });
+        return;
       }
-      const fields = series === "quote"
-        ? ["bid", "ask", "lastPx"].filter(function (name) { return finite(row[name]) !== null || name !== "lastPx"; })
-        : [series];
       const values = [];
       fields.forEach(function (name) {
         const number = finite(row[name]);
         if (number !== null) values.push(number);
       });
-      if (!values.length) return null;
-      return { row: row, fields: fields, values: values };
-    }).filter(Boolean);
+      if (!values.length) return;
+      plot.push({ row: row, values: values });
+    });
 
+    if (!window.LightweightCharts) {
+      showChartMessage("The chart library did not load.");
+      return;
+    }
+    ensureChart();
     if (!series || !plot.length) {
-      ctx.fillStyle = "#52606d";
-      ctx.font = "13px Segoe UI, Helvetica, Arial, sans-serif";
-      ctx.fillText(series ? "No numeric values in the loaded rows." : "This table has no numeric column to chart.", 16, 28);
-      readoutEl.textContent = "The loaded rows, oldest at the left.";
+      showChartMessage(series ? "No numeric values in the loaded rows." : "This table has no numeric column to chart.");
       return;
     }
 
@@ -302,92 +453,79 @@
         if (value > max) max = value;
       });
     });
-    if (min === max) {
-      min -= 1;
-      max += 1;
-    }
-    const span = max - min;
-    const pad = span * 0.08;
-    min -= pad;
-    max += pad;
-    const left = 84;
-    const right = 12;
-    const top = 12;
-    const bottom = 28;
-    const plotW = Math.max(1, width - left - right);
-    const plotH = Math.max(1, height - top - bottom);
-    function yOf(value) {
-      return top + (max - value) / (max - min) * plotH;
-    }
-    function xOf(index) {
-      return left + (plot.length === 1 ? plotW / 2 : index / (plot.length - 1) * plotW);
-    }
-
-    ctx.strokeStyle = "#e6ebf0";
-    ctx.fillStyle = "#52606d";
-    ctx.font = "11px Segoe UI, Helvetica, Arial, sans-serif";
-    ctx.lineWidth = 1;
-    for (let tick = 0; tick < 4; tick += 1) {
-      const value = min + (max - min) * tick / 3;
-      const y = yOf(value);
-      ctx.beginPath();
-      ctx.moveTo(left, y);
-      ctx.lineTo(width - right, y);
-      ctx.stroke();
-      ctx.fillText(formatNum(value, span), 8, y + 4);
-    }
-    ctx.fillText(shortTime(plot[0].row.time || plot[0].row.date), left, height - 8);
-    const lastLabel = shortTime(plot[plot.length - 1].row.time || plot[plot.length - 1].row.date);
-    ctx.fillText(lastLabel, Math.max(left, width - right - ctx.measureText(lastLabel).width), height - 8);
-
-    if (series === "ohlc") {
-      const slot = plotW / plot.length;
-      const body = Math.max(1, Math.min(10, slot * 0.62));
-      plot.forEach(function (point, index) {
-        const x = left + (index + 0.5) * slot;
-        const up = point.close >= point.open;
-        ctx.strokeStyle = up ? "#0f6e56" : "#8a3b12";
-        ctx.fillStyle = ctx.strokeStyle;
-        ctx.beginPath();
-        ctx.moveTo(x, yOf(point.high));
-        ctx.lineTo(x, yOf(point.low));
-        ctx.stroke();
-        const y = Math.min(yOf(point.open), yOf(point.close));
-        ctx.fillRect(x - body / 2, y, body, Math.max(1, Math.abs(yOf(point.close) - yOf(point.open))));
-        chartPoints.push({
-          x: x,
-          text: shortTime(point.row.time || point.row.date) + "  O " + formatNum(point.open, span) + "  H " + formatNum(point.high, span) + "  L " + formatNum(point.low, span) + "  C " + formatNum(point.close, span)
+    chartSpan = max === min ? Math.abs(max) || 1 : max - min;
+    const format = priceFormat(chartSpan);
+    const colors = chartColors();
+    const lineColors = { bid: "#26a69a", ask: "#ef5350", lastPx: colors.last };
+    const key = [currentTheme(), kind, series, chartSymEl.value, selected].join("|");
+    const rebuilt = key !== chartKey;
+    if (rebuilt) {
+      clearSeries();
+      chartKey = key;
+      if (kind === "ohlc") {
+        tvSeries.push({
+          name: "OHLC",
+          series: tvChart.addSeries(LightweightCharts.CandlestickSeries, {
+            upColor: "#26a69a",
+            downColor: "#ef5350",
+            borderUpColor: "#26a69a",
+            borderDownColor: "#ef5350",
+            wickUpColor: "#26a69a",
+            wickDownColor: "#ef5350",
+            priceFormat: format,
+          }),
         });
+      } else {
+        fields.forEach(function (field, index) {
+          tvSeries.push({
+            name: field,
+            series: tvChart.addSeries(LightweightCharts.LineSeries, {
+              color: lineColors[field] || ["#26a69a", "#2962ff", "#ef5350"][index % 3],
+              lineWidth: 2,
+              priceLineVisible: fields.length === 1,
+              lastValueVisible: true,
+              priceFormat: format,
+            }),
+          });
+        });
+      }
+    } else {
+      tvSeries.forEach(function (entry) {
+        entry.series.applyOptions({ priceFormat: format });
       });
-      return;
     }
 
-    const fields = series === "quote" ? ["bid", "ask", "lastPx"] : [series];
-    const colors = { bid: "#0f6e56", ask: "#8a3b12", lastPx: "#1b2430" };
-    fields.forEach(function (field, fieldIndex) {
-      ctx.beginPath();
-      ctx.strokeStyle = colors[field] || ["#0f6e56", "#1b2430", "#8a3b12"][fieldIndex % 3];
-      ctx.lineWidth = 1.6;
-      let started = false;
-      plot.forEach(function (point, index) {
-        const value = finite(point.row[field]);
-        if (value === null) return;
-        const x = xOf(index);
-        const y = yOf(value);
-        if (!started) ctx.moveTo(x, y);
-        else ctx.lineTo(x, y);
-        started = true;
-      });
-      ctx.stroke();
+    timeLabels = new Map();
+    let lastTime = 0;
+    const stamps = plot.map(function (point) {
+      const parsed = Date.parse(point.row.time || point.row.date || "");
+      let stamp = Number.isFinite(parsed) ? Math.floor(parsed / 1000) : lastTime + 1;
+      if (stamp <= lastTime) stamp = lastTime + 1;
+      lastTime = stamp;
+      timeLabels.set(stamp, shortTime(point.row.time || point.row.date));
+      return stamp;
     });
-    plot.forEach(function (point, index) {
-      const parts = [shortTime(point.row.time || point.row.date)];
-      fields.forEach(function (field) {
-        const value = finite(point.row[field]);
-        if (value !== null) parts.push(field + " " + formatNum(value, span));
+    if (kind === "ohlc") {
+      tvSeries[0].series.setData(plot.map(function (point, index) {
+        return { time: stamps[index], open: point.open, high: point.high, low: point.low, close: point.close };
+      }));
+    } else {
+      fields.forEach(function (field, fieldIndex) {
+        const data = [];
+        plot.forEach(function (point, index) {
+          const value = finite(point.row[field]);
+          if (value === null) return;
+          data.push({ time: stamps[index], value: value });
+        });
+        tvSeries[fieldIndex].series.setData(data);
       });
-      chartPoints.push({ x: xOf(index), text: parts.join("  ") });
-    });
+    }
+    chartEmptyEl.hidden = true;
+    if (rebuilt || plot.length < 3) tvChart.timeScale().fitContent();
+    else {
+      const range = tvChart.timeScale().getVisibleLogicalRange();
+      if (!range || range.to >= plot.length - 2) tvChart.timeScale().scrollToRealTime();
+    }
   }
 
   function columnDefs(meta) {
@@ -454,7 +592,7 @@
   function onPush(message) {
     const name = message.table;
     const row = message.row;
-    if (!name || !row) return;
+    if (view !== "live" || !name || !row) return;
     const total = bumpCount(name);
     if (!autoEl.checked || name !== selected || !gridApi) return;
     const sym = symEl.value.trim();
@@ -484,6 +622,56 @@
     }, 2000);
   }
 
+  function selectView(next) {
+    if (next === view) return;
+    if (next === "live" && !mode.live) return;
+    if (next === "history" && !mode.history) return;
+    view = next;
+    selected = "";
+    chartSymKey = "";
+    showView();
+    loadCatalog();
+  }
+
+  function subscribeChannel() {
+    const extra = addChannelEl.value;
+    const channels = activeChannels.slice();
+    if (channels.indexOf(extra) === -1) channels.push(extra);
+    const symbols = ["BTC/USD", "EUR/USD"];
+    const typed = symEl.value.trim().toUpperCase();
+    if (typed && symbols.indexOf(typed) === -1) symbols.push(typed);
+    const button = document.getElementById("subscribe");
+    button.disabled = true;
+    setStatus("Subscribing " + extra, "");
+    call("subscribe", {
+      channels: channels,
+      symbols: symbols,
+      bookDepth: Number(document.getElementById("book-depth").value),
+      ohlcInterval: Number(document.getElementById("ohlc-interval").value),
+      l3Depth: Number(document.getElementById("l3-depth").value)
+    }).then(function (result) {
+      activeChannels = result && result.channels ? result.channels : channels;
+      renderChannels();
+      setStatus("Live " + (mode.source || ""), "ok");
+      if (result && result.note) summaryEl.textContent = result.note;
+      view = "live";
+      selected = extra;
+      showView();
+      loadCatalog();
+    }).catch(function (err) {
+      setStatus("Subscribe failed", "bad");
+      summaryEl.textContent = err.message;
+    }).then(function () {
+      button.disabled = false;
+    });
+  }
+
+  tabLiveEl.addEventListener("click", function () { selectView("live"); });
+  tabHistoryEl.addEventListener("click", function () { selectView("history"); });
+  addChannelEl.addEventListener("change", showChannelFields);
+  document.getElementById("subscribe").addEventListener("click", subscribeChannel);
+  showChannelFields();
+
   document.getElementById("toolbar").addEventListener("submit", function (event) {
     event.preventDefault();
     loadRows();
@@ -493,26 +681,18 @@
     if (gridApi) gridApi.setGridOption("quickFilterText", quickEl.value);
     scheduleDraw();
   });
-  seriesEl.addEventListener("change", scheduleDraw);
-  chartSymEl.addEventListener("change", scheduleDraw);
-  chartEl.addEventListener("mousemove", function (event) {
-    if (!chartPoints.length) return;
-    const x = event.offsetX;
-    let nearest = chartPoints[0];
-    let distance = Math.abs(nearest.x - x);
-    chartPoints.forEach(function (point) {
-      const gap = Math.abs(point.x - x);
-      if (gap < distance) {
-        nearest = point;
-        distance = gap;
-      }
-    });
-    readoutEl.textContent = nearest.text;
+  seriesEl.addEventListener("change", function () {
+    chartKey = "";
+    scheduleDraw();
   });
-  chartEl.addEventListener("mouseleave", function () {
-    readoutEl.textContent = "The loaded rows, oldest at the left.";
+  chartSymEl.addEventListener("change", function () {
+    chartKey = "";
+    scheduleDraw();
   });
-  window.addEventListener("resize", scheduleDraw);
+  themeToggleEl.addEventListener("click", function () {
+    applyTheme(currentTheme() === "dark" ? "light" : "dark");
+  });
+  applyTheme(currentTheme());
   autoEl.addEventListener("change", schedule);
   limitEl.addEventListener("change", loadRows);
   connect();

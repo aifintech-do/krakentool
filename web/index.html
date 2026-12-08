@@ -4,6 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>krakentool browser</title>
+  <script>
+    (function () {
+      var saved = localStorage.getItem("kt-theme");
+      var theme = saved === "light" || saved === "dark" ? saved : "dark";
+      document.documentElement.setAttribute("data-theme", theme);
+    })();
+  </script>
   <link rel="stylesheet" href="vendor/ag-grid.css">
   <link rel="stylesheet" href="vendor/ag-theme-quartz.css">
   <link rel="stylesheet" href="browser.css">
@@ -14,17 +21,62 @@
       <p class="mark">krakentool</p>
       <h1>Data browser</h1>
     </div>
-    <p id="status" class="status" role="status">Connecting</p>
+    <nav class="tabs" aria-label="Data source">
+      <button id="tab-live" type="button" aria-selected="true">Live</button>
+      <button id="tab-history" type="button" aria-selected="false">History</button>
+    </nav>
+    <div class="top-tools">
+      <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="true">Dark</button>
+      <p id="status" class="status" role="status">Connecting</p>
+    </div>
   </header>
   <div class="shell">
     <aside>
       <div class="aside-head">
-        <h2>Tables</h2>
+        <h2 id="table-heading">Live</h2>
         <button id="refresh-catalog" type="button">Refresh</button>
       </div>
       <ul id="tables" class="tables"></ul>
     </aside>
     <main>
+      <div id="subscribe-bar" class="toolbar">
+        <label>Add channel
+          <select id="add-channel">
+            <option value="book">book</option>
+            <option value="ohlc">ohlc</option>
+            <option value="level3">level3</option>
+          </select>
+        </label>
+        <label id="book-depth-label">Book depth
+          <select id="book-depth">
+            <option value="10" selected>10</option>
+            <option value="25">25</option>
+            <option value="100">100</option>
+            <option value="500">500</option>
+            <option value="1000">1000</option>
+          </select>
+        </label>
+        <label id="ohlc-interval-label" hidden>OHLC minutes
+          <select id="ohlc-interval">
+            <option value="1" selected>1</option>
+            <option value="5">5</option>
+            <option value="15">15</option>
+            <option value="30">30</option>
+            <option value="60">60</option>
+            <option value="240">240</option>
+            <option value="1440">1440</option>
+          </select>
+        </label>
+        <label id="l3-depth-label" hidden>Level 3 depth
+          <select id="l3-depth">
+            <option value="10" selected>10</option>
+            <option value="100">100</option>
+            <option value="1000">1000</option>
+          </select>
+        </label>
+        <button id="subscribe" type="button">Subscribe</button>
+        <p id="channel-note" class="channel-note">Publishing ticker, trade.</p>
+      </div>
       <form id="toolbar" class="toolbar">
         <label>Rows
           <select id="limit">
@@ -55,11 +107,15 @@
             <select id="chart-series"></select>
           </label>
         </div>
-        <canvas id="chart" aria-label="Chart of the loaded rows"></canvas>
+        <div class="chart-stage">
+          <div id="chart" role="img" aria-label="Chart of the loaded rows"></div>
+          <p id="chart-empty" class="chart-empty" hidden>The loaded rows, oldest at the left.</p>
+        </div>
       </section>
       <div id="grid" class="ag-theme-quartz grid"></div>
     </main>
   </div>
+  <script src="vendor/lightweight-charts.standalone.production.js"></script>
   <script src="vendor/ag-grid-community.min.js"></script>
   <script src="browser.js"></script>
 </body>

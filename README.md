@@ -79,13 +79,12 @@ Live events go to a tickerplant that fans rows out and does not keep them. A rea
 
 ```bash
 q kdb/tick.q -p 5010
-q kdb/browser.q localhost:5010 -p 5012
-uv run krakentool BTC/USD EUR/USD --channels ticker,trade --q localhost:5010
 q kdb/hdb.q dataset hdb
-q kdb/browser.q hdb -p 5013
+q kdb/browser.q localhost:5010 hdb -p 5012
+uv run krakentool BTC/USD EUR/USD --channels ticker,trade --q localhost:5010
 ```
 
-`kdb/browser.q localhost:5010 -p 5012` subscribes to the tickerplant and serves `http://localhost:5012/`. Each new row is pushed into the open grid, and the page charts those rows above the grid. With no address it follows `localhost:5010`. A path such as `hdb` opens that historical database and does not subscribe. The page can call only `mode`, `catalog`, `columns`, and `rows`. A ten-minute trade chart from one live run is in [Data browser](docs/FEATURES.md#data-browser).
+`q kdb/browser.q localhost:5010 hdb -p 5012` serves `http://localhost:5012/`. Live and History are tabs on that page. Live follows the tickerplant and pushes each new row into the open grid. History reads the date-partitioned database. The page charts the rows of the open table. A ten-minute trade chart from one live run is in [Data browser](docs/FEATURES.md#data-browser).
 
 ## License
 
@@ -96,5 +95,7 @@ This program is distributed in the hope that it will be useful, but WITHOUT ANY 
 Copyright (C) 2026 aifintech-do. `krakentool --version` prints the short notice. The `websockets` dependency stays under the BSD 3-Clause license that ships with that package.
 
 The data browser in `web/` draws tables with AG Grid Community 32.3.3. That copy is under the MIT license, Copyright (c) 2015-2024 AG GRID LTD. The permission notice is [web/vendor/ag-grid-community.MIT.txt](web/vendor/ag-grid-community.MIT.txt). [web/vendor/ag-grid-community.LICENSE.txt](web/vendor/ag-grid-community.LICENSE.txt) lists the upstream packages: the community packages are MIT, and the enterprise packages are commercial. This project ships the community bundle only. AG Grid is a product of AG Grid Ltd. krakentool is not affiliated with or endorsed by AG Grid Ltd.
+
+The chart on that page is TradingView Lightweight Charts 5.3.0, under the Apache License 2.0, Copyright (c) 2026 TradingView, Inc. The license is [web/vendor/lightweight-charts.Apache-2.0.txt](web/vendor/lightweight-charts.Apache-2.0.txt). Lightweight Charts is a product of TradingView, Inc. krakentool is not affiliated with or endorsed by TradingView, Inc.
 
 kdb+ and q are products of KX Systems, Inc. This project does not include the interpreter or a license key. Running the scripts in `kdb/` requires your own KX license, described in [NOTICE](NOTICE): the [kdb+ licensing guide](https://code.kx.com/q/learn/licensing/), the [On-Premise Licenced Software Terms, version 5.0](https://kx.com/legal/on-premise-licenced-software-terms/), and the [KDB-X Community Edition restrictions](https://code.kx.com/licensing/usage-restrictions.html). KX and kdb+ are registered trademarks of KX Systems, Inc. krakentool is not affiliated with or endorsed by KX.

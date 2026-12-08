@@ -2,12 +2,12 @@
 / Copyright (C) 2026 aifintech-do
 / SPDX-License-Identifier: GPL-3.0-or-later
 / Runs on kdb+, licensed separately by KX Systems, Inc. See NOTICE.
-/ q kdb/browser.q -p 5012
-/ q kdb/browser.q localhost:5010 -p 5012
-/ q kdb/browser.q hdb -p 5012
+/ q kdb/browser.q localhost:5010 hdb -p 5012
+/ An address follows that tickerplant. A path loads history.
+/ Pass both so Live and History are tabs on one page.
 / No argument follows localhost:5010. An address follows that tickerplant.
-/ A path loads a historical database and does not subscribe.
-/ The page calls only mode, catalog, columns, and rows. It cannot evaluate arbitrary q.
+/ A path loads a historical database. Pass both to serve live and history together.
+/ The page calls only mode, catalog, columns, rows, and subscribe. It cannot evaluate arbitrary q.
 
 .ktb.dir:{
   p:ssr[string .z.f;"\\";"/"];
@@ -15,17 +15,37 @@
   $[null slash; ""; (slash+1)#p]
   };
 .ktb.here:system "cd";
-.ktb.web:(.ktb.here),"/",.ktb.dir[],"../web";
-.ktb.arg:$[0<count .z.x; .z.x 0; ""];
-.ktb.addr:$[0=count .ktb.arg; "localhost:5010"; .ktb.arg];
-.ktb.wantlive:(0=count .ktb.arg) or ":" in .ktb.arg;
+.ktb.kdb:.ktb.here,"/",.ktb.dir[];
+.ktb.web:.ktb.here,"/",.ktb.dir[],"../web";
+.ktb.addr:"";
+.ktb.path:"";
+{[a]
+  if[":" in a; if[0=count .ktb.addr; .ktb.addr:a]];
+  if[not ":" in a; if[0=count .ktb.path; .ktb.path:a]];
+ } each .z.x;
+.ktb.wantlive:(0=count .z.x) or 0<count .ktb.addr;
+if[0=count .ktb.addr; .ktb.addr:"localhost:5010"];
 .ktb.live:0b;
+.ktb.history:0b;
 .ktb.source:"";
+.ktb.feedpid:"/tmp/kt-feed.pid";
+.ktb.feedlog:"/tmp/kt-feed.log";
+.ktb.feedchannels:{
+  lines:@[read0; hsym `$.ktb.feedpid; {()}];
+  if[0=count lines; :`ticker`trade];
+  text:raze @[system; "tr '\\0' ' ' < /proc/",(first lines),"/cmdline"; {""}];
+  if[not text like "*--channels *"; :`ticker`trade];
+  token:first " " vs last ("--channels " vs text);
+  found:(),`ticker`trade`book`ohlc`level3 inter `$"," vs token;
+  $[0=count found; `ticker`trade; found]
+  };
+.ktb.channels:.ktb.feedchannels[];
 .ktb.clients:`int$();
-if[(0<count .ktb.arg) and not .ktb.wantlive;
-  .ktb.db:hsym `$.ktb.arg;
+if[0<count .ktb.path;
+  .ktb.db:hsym `$.ktb.path;
   .ktb.filled:.Q.chk .ktb.db;
-  system "l ",.ktb.arg;
+  system "l ",.ktb.path;
+  .ktb.history:1b;
  ];
 
 .ktb.limit:{[x]
@@ -38,8 +58,11 @@ if[(0<count .ktb.arg) and not .ktb.wantlive;
   if[not t in tables[]; '"unknown table"];
   t
   };
-.ktb.catalog:{[ignored]
+.ktb.catalog:{[which]
   names:asc tables[];
+  kind:$[10h=type which; which; ""];
+  if[kind~"history"; names:names inter `ohlcv1d`ohlcv1m`trades];
+  if[kind~"live"; names:names except `ohlcv1d`ohlcv1m`trades];
   {[n]
     t:value n;
     `name`rows`columns!(string n; count t; string cols t)
@@ -90,8 +113,101 @@ if[(0<count .ktb.arg) and not .ktb.wantlive;
   if[`time in cols data; data:`time xdesc data];
   .ktb.plain lim sublist data
   };
-.ktb.mode:{[ignored] `live`source!(.ktb.live; .ktb.source)};
-.ktb.calls:`mode`catalog`columns`rows!(.ktb.mode;.ktb.catalog;.ktb.columns;.ktb.rows);
+.ktb.mode:{[ignored] `live`source`history`channels!(.ktb.live; .ktb.source; .ktb.history; string .ktb.channels)};
+.ktb.local:{127=.z.a div 16777216};
+.ktb.asint:{[x]
+  $[(abs type x) in 5 6 7 8 9h; "j"$x; 10h=type x; "J"$x; 0Nj]
+  };
+.ktb.symok:{[s]
+  t:$[10h=type s; s; -11h=type s; string s; ""];
+  parts:"/" vs t;
+  if[2<>count parts; :0b];
+  if[any 0=count each parts; :0b];
+  all {all x in .Q.A,.Q.n} each parts
+  };
+.ktb.channames:{[raw]
+  items:$[0h=type raw; raw; 10h=type raw; enlist raw; ()];
+  (),.ktb.order inter `$items
+  };
+.ktb.order:`ticker`trade`book`ohlc`level3;
+.ktb.bookok:10 25 100 500 1000;
+.ktb.ohlcok:1 5 15 30 60 240 1440 10080 21600;
+.ktb.l3ok:10 100 1000;
+.ktb.addrok:{[addr]
+  parts:":" vs addr;
+  if[2<>count parts; :0b];
+  if[0=count parts 1; :0b];
+  if[not all (parts 1) in .Q.n; :0b];
+  all (parts 0) in .Q.an,"."
+  };
+.ktb.note:{[lines]
+  if[10h=type lines; lines:enlist lines];
+  if[0=count lines; :""];
+  hit:lines where {any x like/: ("*ERROR*";"*Error*";"*subscribed*";"*watching*") } each lines;
+  if[0=count hit; :""];
+  line:last hit;
+  if[any line like/: ("*secret*";"*token*";"*API_KEY*";"*api-key*"); :"feed updated"];
+  200 sublist line
+  };
+.ktb.pidalive:{
+  lines:@[read0; hsym `$.ktb.feedpid; {()}];
+  if[0=count lines; :0b];
+  not ()~key hsym `$"/proc/",first lines
+  };
+.ktb.stopfeed:{
+  system "pid=$(cat /tmp/kt-feed.pid 2>/dev/null || true); if [ -n \"$pid\" ]; then kill -- -\"$pid\" 2>/dev/null || true; pkill -P \"$pid\" 2>/dev/null || true; kill \"$pid\" 2>/dev/null || true; fi; exit 0"
+  };
+.ktb.runsh:{[cmd]
+  f:hsym `$"/tmp/kt-feed-start.sh";
+  f 0: ("#!/bin/sh"; cmd);
+  system "sh /tmp/kt-feed-start.sh"
+  };
+.ktb.subscribe:{[spec]
+  if[not .ktb.local[]; '"subscribe is only accepted from this machine"];
+  if[not .ktb.live; '"this browser is not following a tickerplant"];
+  if[not 99h=type spec; '"expected a channel, symbols, and depths"];
+  if[not .ktb.addrok .ktb.addr; '"tickerplant address is not usable"];
+  chs:.ktb.channames $[`channels in key spec; spec`channels; ()];
+  if[0=count chs; '"pick ticker, trade, book, ohlc, or level3"];
+  rawsym:$[`symbols in key spec; spec`symbols; ()];
+  syms:$[0h=type rawsym; rawsym; 10h=type rawsym; enlist rawsym; ()];
+  syms:syms where .ktb.symok each syms;
+  if[8<count syms; '"at most 8 symbols"];
+  if[0=count syms; syms:("BTC/USD";"EUR/USD")];
+  if[10h=type syms; syms:enlist syms];
+  book:.ktb.asint $[`bookDepth in key spec; spec`bookDepth; 10];
+  ohlc:.ktb.asint $[`ohlcInterval in key spec; spec`ohlcInterval; 1];
+  l3:.ktb.asint $[`l3Depth in key spec; spec`l3Depth; 10];
+  if[not book in .ktb.bookok; '"book depth must be 10, 25, 100, 500, or 1000"];
+  if[not ohlc in .ktb.ohlcok; '"ohlc interval is not one of the Kraken sizes"];
+  if[not l3 in .ktb.l3ok; '"level3 depth must be 10, 100, or 1000"];
+  .ktb.stopfeed[];
+  cmd:"cd '",.ktb.here,"' && nohup uv run krakentool ",(" " sv syms)," --channels ",("," sv string chs)," --book-depth ",string[book]," --ohlc-interval ",string[ohlc]," --l3-depth ",string[l3]," --q ",.ktb.addr," --q-only >>",.ktb.feedlog," 2>&1 & echo $! > ",.ktb.feedpid;
+  .ktb.runsh cmd;
+  system "sleep 0.8";
+  alive:.ktb.pidalive[];
+  note:.ktb.note @[system; "tail -n 30 ",.ktb.feedlog; {()}];
+  if[not alive;
+    if[`level3 in chs;
+      rest:(),chs except `level3;
+      if[0<count rest;
+        .ktb.stopfeed[];
+        cmd2:"cd '",.ktb.here,"' && nohup uv run krakentool ",(" " sv syms)," --channels ",("," sv string rest)," --book-depth ",string[book]," --ohlc-interval ",string[ohlc]," --l3-depth ",string[l3]," --q ",.ktb.addr," --q-only >>",.ktb.feedlog," 2>&1 & echo $! > ",.ktb.feedpid;
+        .ktb.runsh cmd2;
+        system "sleep 0.8";
+        if[.ktb.pidalive[];
+          .ktb.channels:rest;
+          kept:"level3 did not stay up. The feed stayed on ",", " sv string rest;
+          :`channels`note!(string rest; kept)
+         ]
+       ]
+     ];
+    '"feed exited before the subscription was up"
+   ];
+  .ktb.channels:chs;
+  `channels`note!(string chs; "Subscribed ",", " sv string chs)
+  };
+.ktb.calls:`mode`catalog`columns`rows`subscribe!(.ktb.mode;.ktb.catalog;.ktb.columns;.ktb.rows;.ktb.subscribe);
 .ktb.push:{[name;row]
   if[0=count .ktb.clients; :()];
   rec:first .ktb.plain enlist row;
@@ -104,7 +220,7 @@ if[(0<count .ktb.arg) and not .ktb.wantlive;
   };
 .ktb.attach:{[addr]
   .ktb.source:addr;
-  system "l ",.ktb.dir[],"schema.q";
+  system "l ",.ktb.kdb,"schema.q";
   .kt.init[];
   .kt.on:.ktb.onfeed;
   .ktb.link:@[{hopen hsym `$x}; addr; {0Ni}];
