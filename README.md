@@ -78,7 +78,15 @@ Live events go to a tickerplant that fans rows out and does not keep them. A rea
 `q` is a separate install, and kdb+ itself is not part of this package. You need your own KX license: a commercial agreement, or KDB-X Community Edition under KX's usage restrictions. Put the script name before `-p`. `KRAKENTOOL_PYKX=1` sends the same `.kt.ingest` call through PyKX when it is installed. Flow and sequence figures: [kdb/q](docs/FEATURES.md#kdbq). The KX license and trademark notice is in [NOTICE](NOTICE).
 
 ```bash
+./scripts/suite.sh start
+./scripts/suite.sh stop
+```
+
+`start` brings up the tickerplant on 5010, the realtime database, the browser at `http://localhost:5012/`, and a feed for `BTC/USD` and `EUR/USD` on ticker and trade. When `hdb/` is already built, the browser opens Live and History together. `KRAKENTOOL_SYMBOLS` and `KRAKENTOOL_CHANNELS` change the feed. A later `start` repeats the feed that was running at the last `stop`. `./scripts/suite.sh status` shows which pieces are up. The same processes, started one at a time:
+
+```bash
 q kdb/tick.q -p 5010
+q kdb/rdb.q localhost:5010
 q kdb/hdb.q dataset hdb
 q kdb/browser.q localhost:5010 hdb -p 5012
 uv run krakentool BTC/USD EUR/USD --channels ticker,trade --q localhost:5010

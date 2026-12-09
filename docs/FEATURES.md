@@ -423,7 +423,7 @@ uv run krakentool dataset BTC/USD \
 
 ### kdb/q
 
-q is already installed, `QHOME` points at it, and a KX license key (`k4.lic` or `kc.lic`) is in place. See [NOTICE](../NOTICE). The script name comes before `-p`. Start the tickerplant, then the realtime process, then publish. `--q-only` skips stdout. `history` accepts the same flags.
+q is already installed, `QHOME` points at it, and a KX license key (`k4.lic` or `kc.lic`) is in place. See [NOTICE](../NOTICE). The script name comes before `-p`. `./scripts/suite.sh start` brings up the tickerplant, the realtime database, the browser, and the feed. `./scripts/suite.sh stop` shuts that set down. Started one at a time, the tickerplant comes first, then the realtime process, then publish. `--q-only` skips stdout. `history` accepts the same flags.
 
 ```bash
 q kdb/tick.q -p 5010
