@@ -322,7 +322,13 @@
 
   function applyTheme(theme) {
     const next = theme === "light" ? "light" : "dark";
+    const on = next === "dark" ? "ag-theme-quartz-dark" : "ag-theme-quartz";
+    const off = next === "dark" ? "ag-theme-quartz" : "ag-theme-quartz-dark";
     document.documentElement.setAttribute("data-theme", next);
+    document.documentElement.classList.remove(off);
+    document.documentElement.classList.add(on);
+    gridEl.classList.remove(off);
+    gridEl.classList.add(on);
     localStorage.setItem("kt-theme", next);
     themeToggleEl.textContent = next === "dark" ? "Dark" : "Light";
     themeToggleEl.setAttribute("aria-pressed", next === "dark" ? "true" : "false");

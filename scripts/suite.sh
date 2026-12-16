@@ -35,6 +35,27 @@ else
 fi
 export QHOME
 
+find_uv() {
+  local candidate
+  if command -v uv >/dev/null 2>&1; then
+    command -v uv
+    return 0
+  fi
+  for candidate in "${HOME:-}/.local/bin/uv" /usr/local/bin/uv /home/vijay/.local/bin/uv; do
+    if [[ -n "$candidate" && -x "$candidate" ]]; then
+      echo "$candidate"
+      return 0
+    fi
+  done
+  return 1
+}
+UV="$(find_uv)" || {
+  echo "uv was not found. Install it or add it to PATH." >&2
+  exit 1
+}
+export KRAKENTOOL_UV="$UV"
+export PATH="$(dirname "$UV"):${PATH:-/usr/bin:/bin}"
+
 usage() {
   echo "Usage: ./scripts/suite.sh start|stop|status|restart" >&2
   exit 2
@@ -279,7 +300,13 @@ do_start() {
     [[ -n "${KRAKENTOOL_BOOK_DEPTH:-}" ]] && extra+=(--book-depth "$KRAKENTOOL_BOOK_DEPTH")
     [[ -n "${KRAKENTOOL_OHLC_INTERVAL:-}" ]] && extra+=(--ohlc-interval "$KRAKENTOOL_OHLC_INTERVAL")
     [[ -n "${KRAKENTOOL_L3_DEPTH:-}" ]] && extra+=(--l3-depth "$KRAKENTOOL_L3_DEPTH")
-    start_one feed uv run krakentool "${syms[@]}" --channels "$CHANNELS" "${extra[@]}" --q "$ADDR" --q-only
+    start_one feed "$UV" run krakentool "${syms[@]}" --channels "$CHANNELS" "${extra[@]}" --q "$ADDR" --q-only
+    sleep 1
+    if ! alive "$(read_pid feed)"; then
+      echo "feed exited. Last lines of run/feed.log:" >&2
+      tail -n 8 "$RUN/feed.log" >&2 || true
+      exit 1
+    fi
   fi
 
   echo "browser http://localhost:${BROWSER_PORT}/"

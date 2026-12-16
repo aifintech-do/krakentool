@@ -293,22 +293,127 @@ button {
 
 .chart-empty[hidden] { display: none; }
 
-.ag-theme-quartz {
+[data-theme="dark"] .ag-theme-quartz,
+[data-theme="dark"] .ag-theme-quartz-dark,
+[data-theme="dark"].ag-theme-quartz,
+[data-theme="dark"].ag-theme-quartz-dark {
+  color-scheme: dark;
+  --ag-background-color: #131722;
+  --ag-foreground-color: #d1d4dc;
+  --ag-data-color: #d1d4dc;
+  --ag-header-background-color: #1c2230;
+  --ag-header-foreground-color: #8b93a7;
+  --ag-secondary-foreground-color: #8b93a7;
+  --ag-disabled-foreground-color: rgba(209, 212, 220, 0.45);
+  --ag-border-color: rgba(255, 255, 255, 0.12);
+  --ag-secondary-border-color: rgba(255, 255, 255, 0.12);
+  --ag-row-border-color: rgba(255, 255, 255, 0.08);
+  --ag-odd-row-background-color: #171c28;
+  --ag-row-hover-color: rgba(38, 166, 154, 0.14);
+  --ag-selected-row-background-color: rgba(41, 98, 255, 0.22);
+  --ag-control-panel-background-color: #1c2230;
+  --ag-subheader-background-color: #1c2230;
+  --ag-menu-background-color: #1c2230;
+  --ag-panel-background-color: #1c2230;
+  --ag-tooltip-background-color: #1c2230;
+  --ag-chrome-background-color: #1c2230;
+  --ag-checkbox-background-color: #1e222d;
+  --ag-checkbox-unchecked-color: #8b93a7;
+  --ag-checkbox-checked-color: #26a69a;
+  --ag-icon-font-color: #b7c0d0;
+  --ag-input-border-color: rgba(255, 255, 255, 0.16);
+  --ag-input-disabled-background-color: #151922;
+  --ag-input-disabled-border-color: rgba(255, 255, 255, 0.08);
+  --ag-input-focus-border-color: #26a69a;
+  --ag-modal-overlay-background-color: rgba(0, 0, 0, 0.55);
+  --ag-popup-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --ag-card-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+  --ag-active-color: #26a69a;
+  --ag-font-family: "Segoe UI", Helvetica, Arial, sans-serif;
+}
+
+[data-theme="light"] .ag-theme-quartz,
+[data-theme="light"] .ag-theme-quartz-dark,
+[data-theme="light"].ag-theme-quartz,
+[data-theme="light"].ag-theme-quartz-dark {
+  color-scheme: light;
   --ag-background-color: var(--card);
   --ag-foreground-color: var(--ink);
-  --ag-header-background-color: var(--elev);
+  --ag-data-color: var(--ink);
+  --ag-header-background-color: var(--elev-2);
   --ag-header-foreground-color: var(--muted);
+  --ag-secondary-foreground-color: var(--muted);
   --ag-border-color: var(--line);
   --ag-secondary-border-color: var(--line);
+  --ag-odd-row-background-color: var(--elev-2);
   --ag-row-hover-color: var(--row);
-  --ag-odd-row-background-color: transparent;
   --ag-control-panel-background-color: var(--card);
-  --ag-subheader-background-color: var(--elev);
-  --ag-chrome-background-color: var(--elev);
-  --ag-selected-row-background-color: rgba(41, 98, 255, 0.16);
+  --ag-menu-background-color: var(--card);
+  --ag-panel-background-color: var(--card);
+  --ag-chrome-background-color: var(--card);
+  --ag-checkbox-background-color: var(--input);
+  --ag-icon-font-color: var(--muted);
   --ag-font-family: "Segoe UI", Helvetica, Arial, sans-serif;
-  --ag-data-color: var(--ink);
-  --ag-modal-overlay-background-color: rgba(0, 0, 0, 0.45);
+}
+
+[data-theme="dark"] .ag-root-wrapper,
+[data-theme="dark"] .ag-paging-panel,
+[data-theme="dark"] .ag-menu,
+[data-theme="dark"] .ag-filter,
+[data-theme="dark"] .ag-filter-body-wrapper,
+[data-theme="dark"] .ag-set-filter-list,
+[data-theme="dark"] .ag-select-list,
+[data-theme="dark"] .ag-popup {
+  background-color: #1c2230;
+  color: #d1d4dc;
+  color-scheme: dark;
+}
+
+[data-theme="dark"] .ag-header,
+[data-theme="dark"] .ag-header-row,
+[data-theme="dark"] .ag-header-cell,
+[data-theme="dark"] .ag-header-group-cell {
+  background-color: #1c2230;
+  color: #8b93a7;
+}
+
+[data-theme="dark"] .ag-row {
+  background-color: #131722;
+  color: #d1d4dc;
+}
+
+[data-theme="dark"] .ag-row-odd {
+  background-color: #171c28;
+}
+
+[data-theme="dark"] .ag-paging-panel {
+  background-color: #131722;
+  border-top-color: rgba(255, 255, 255, 0.12);
+}
+
+[data-theme="dark"] input[class^="ag-"],
+[data-theme="dark"] select[class^="ag-"],
+[data-theme="dark"] textarea[class^="ag-"],
+[data-theme="dark"] .ag-picker-field-wrapper,
+[data-theme="dark"] .ag-picker-field-button,
+[data-theme="dark"] .ag-input-field-input {
+  background-color: #1e222d;
+  color: #d1d4dc;
+  border-color: rgba(255, 255, 255, 0.16);
+  color-scheme: dark;
+}
+
+[data-theme="dark"] .ag-list-item,
+[data-theme="dark"] .ag-select-list-item,
+[data-theme="dark"] .ag-filter-condition {
+  color: #d1d4dc;
+}
+
+[data-theme="dark"] #quick,
+[data-theme="dark"] input[type="search"] {
+  background: #1e222d;
+  color: #d1d4dc;
+  color-scheme: dark;
 }
 
 .grid {

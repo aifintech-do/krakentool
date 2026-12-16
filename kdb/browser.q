@@ -33,6 +33,7 @@ if[0=count .ktb.addr; .ktb.addr:"localhost:5010"];
 .ktb.feedchannels:{
   lines:@[read0; hsym `$.ktb.feedpid; {()}];
   if[0=count lines; :`ticker`trade];
+  if[()~key hsym `$"/proc/",first lines; :`ticker`trade];
   text:raze @[system; "tr '\\0' ' ' < /proc/",(first lines),"/cmdline"; {""}];
   if[not text like "*--channels *"; :`ticker`trade];
   token:first " " vs last ("--channels " vs text);
@@ -155,7 +156,16 @@ if[0<count .ktb.path;
   not ()~key hsym `$"/proc/",first lines
   };
 .ktb.stopfeed:{
-  system "pid=$(cat /tmp/kt-feed.pid 2>/dev/null || true); if [ -n \"$pid\" ]; then kill -- -\"$pid\" 2>/dev/null || true; pkill -P \"$pid\" 2>/dev/null || true; kill \"$pid\" 2>/dev/null || true; fi; exit 0"
+  lines:("#!/bin/sh";
+    "here=",.ktb.here;
+    "for f in /tmp/kt-feed.pid $here/run/feed.pid; do";
+    "pid=$(cat $f 2>/dev/null || true)";
+    "case $pid in '' ) ;; *) kill -- -$pid 2>/dev/null || true; pkill -P $pid 2>/dev/null || true; kill $pid 2>/dev/null || true ;; esac";
+    "done";
+    "pgrep -f '[k]rakentool.*--q ",.ktb.addr,"' | while read pid; do kill $pid 2>/dev/null || true; done";
+    "exit 0");
+  (hsym `$"/tmp/kt-feed-stop.sh") 0: lines;
+  system "sh /tmp/kt-feed-stop.sh";
   };
 .ktb.runsh:{[cmd]
   f:hsym `$"/tmp/kt-feed-start.sh";
@@ -182,7 +192,7 @@ if[0<count .ktb.path;
   if[not ohlc in .ktb.ohlcok; '"ohlc interval is not one of the Kraken sizes"];
   if[not l3 in .ktb.l3ok; '"level3 depth must be 10, 100, or 1000"];
   .ktb.stopfeed[];
-  cmd:"cd '",.ktb.here,"' && nohup uv run krakentool ",(" " sv syms)," --channels ",("," sv string chs)," --book-depth ",string[book]," --ohlc-interval ",string[ohlc]," --l3-depth ",string[l3]," --q ",.ktb.addr," --q-only >>",.ktb.feedlog," 2>&1 & echo $! > ",.ktb.feedpid;
+  cmd:"cd '",.ktb.here,"' && uv=${KRAKENTOOL_UV:-$HOME/.local/bin/uv}; nohup \"$uv\" run krakentool ",(" " sv syms)," --channels ",("," sv string chs)," --book-depth ",string[book]," --ohlc-interval ",string[ohlc]," --l3-depth ",string[l3]," --q ",.ktb.addr," --q-only >>",.ktb.feedlog," 2>&1 & echo $! > ",.ktb.feedpid,"; echo $! > '",.ktb.here,"/run/feed.pid'";
   .ktb.runsh cmd;
   system "sleep 0.8";
   alive:.ktb.pidalive[];
@@ -192,7 +202,7 @@ if[0<count .ktb.path;
       rest:(),chs except `level3;
       if[0<count rest;
         .ktb.stopfeed[];
-        cmd2:"cd '",.ktb.here,"' && nohup uv run krakentool ",(" " sv syms)," --channels ",("," sv string rest)," --book-depth ",string[book]," --ohlc-interval ",string[ohlc]," --l3-depth ",string[l3]," --q ",.ktb.addr," --q-only >>",.ktb.feedlog," 2>&1 & echo $! > ",.ktb.feedpid;
+        cmd2:"cd '",.ktb.here,"' && uv=${KRAKENTOOL_UV:-$HOME/.local/bin/uv}; nohup \"$uv\" run krakentool ",(" " sv syms)," --channels ",("," sv string rest)," --book-depth ",string[book]," --ohlc-interval ",string[ohlc]," --l3-depth ",string[l3]," --q ",.ktb.addr," --q-only >>",.ktb.feedlog," 2>&1 & echo $! > ",.ktb.feedpid,"; echo $! > '",.ktb.here,"/run/feed.pid'";
         .ktb.runsh cmd2;
         system "sleep 0.8";
         if[.ktb.pidalive[];

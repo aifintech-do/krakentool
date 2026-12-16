@@ -9,6 +9,7 @@
       var saved = localStorage.getItem("kt-theme");
       var theme = saved === "light" || saved === "dark" ? saved : "dark";
       document.documentElement.setAttribute("data-theme", theme);
+      document.documentElement.classList.add(theme === "light" ? "ag-theme-quartz" : "ag-theme-quartz-dark");
     })();
   </script>
   <link rel="stylesheet" href="vendor/ag-grid.css">
@@ -112,7 +113,7 @@
           <p id="chart-empty" class="chart-empty" hidden>The loaded rows, oldest at the left.</p>
         </div>
       </section>
-      <div id="grid" class="ag-theme-quartz grid"></div>
+      <div id="grid" class="ag-theme-quartz-dark grid"></div>
     </main>
   </div>
   <script src="vendor/lightweight-charts.standalone.production.js"></script>
