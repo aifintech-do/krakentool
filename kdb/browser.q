@@ -7,7 +7,7 @@
 / Pass both so Live and History are tabs on one page.
 / No argument follows localhost:5010. An address follows that tickerplant.
 / A path loads a historical database. Pass both to serve live and history together.
-/ The page calls only mode, catalog, columns, rows, and subscribe. It cannot evaluate arbitrary q.
+/ The page calls mode, catalog, columns, rows, subscribe, quote, ordercheck, orderplace, openorders, and ordercancel. It cannot evaluate arbitrary q.
 
 .ktb.dir:{
   p:ssr[string .z.f;"\\";"/"];
@@ -115,7 +115,24 @@ if[0<count .ktb.path;
   .ktb.plain lim sublist data
   };
 .ktb.mode:{[ignored] `live`source`history`channels!(.ktb.live; .ktb.source; .ktb.history; string .ktb.channels)};
-.ktb.local:{127=.z.a div 16777216};
+.ktb.ip:{0x0 sv "x"$"I"$/: "." vs x};
+.ktb.own24:{
+  raw:system "hostname -I";
+  if[0h=type raw; raw:" " sv raw];
+  if[not 10h=type raw; :`int$()];
+  raw:raw except "\r\n\t";
+  toks:" " vs raw;
+  toks:toks where {all x in .Q.n,"."} each toks;
+  toks:toks where 4=count each "." vs/: toks;
+  distinct (.ktb.ip each toks) div 256
+  };
+.ktb.nets:.ktb.own24[];
+.ktb.local:{
+  a:.z.a;
+  if[not -6h=type a; :0b];
+  if[127=a div 16777216; :1b];
+  (a div 256) in .ktb.nets
+  };
 .ktb.asint:{[x]
   $[(abs type x) in 5 6 7 8 9h; "j"$x; 10h=type x; "J"$x; 0Nj]
   };
@@ -173,7 +190,7 @@ if[0<count .ktb.path;
   system "sh /tmp/kt-feed-start.sh"
   };
 .ktb.subscribe:{[spec]
-  if[not .ktb.local[]; '"subscribe is only accepted from this machine"];
+  if[not .ktb.local[]; '"subscribe is only accepted from this network"];
   if[not .ktb.live; '"this browser is not following a tickerplant"];
   if[not 99h=type spec; '"expected a channel, symbols, and depths"];
   if[not .ktb.addrok .ktb.addr; '"tickerplant address is not usable"];
@@ -217,7 +234,68 @@ if[0<count .ktb.path;
   .ktb.channels:chs;
   `channels`note!(string chs; "Subscribed ",", " sv string chs)
   };
-.ktb.calls:`mode`catalog`columns`rows`subscribe!(.ktb.mode;.ktb.catalog;.ktb.columns;.ktb.rows;.ktb.subscribe);
+.ktb.s:{[x]
+  $[-11h=type x; string x; 10h=type x; x; -10h=type x; enlist x; (abs type x) in 5 6 7 8 9h; string x; ""]
+  };
+.ktb.bool:{[x] $[1h=abs type x; x; 0b]};
+.ktb.orderrun:{[payload]
+  if[not .ktb.local[]; '"orders are only accepted from this network"];
+  stamp:string[.z.w],"-",string["j"$.z.p];
+  path:"/tmp/kt-order-",stamp,".json";
+  out:path,".out";
+  script:path,".sh";
+  (hsym `$path) 0: enlist .j.j payload;
+  (hsym `$script) 0: ("#!/bin/sh";
+    "cd '",.ktb.here,"'";
+    "uv=${KRAKENTOOL_UV:-$HOME/.local/bin/uv}";
+    "\"$uv\" run python -m krakentool.orders ",path," >",out," 2>/tmp/kt-order.err";
+    "exit 0");
+  system "sh ",script;
+  lines:@[read0; hsym `$out; {()}];
+  @[system; "rm -f ",path," ",out," ",script; {}];
+  if[0=count lines; '"the order command returned nothing"];
+  parsed:@[.j.k; "\n" sv lines; {`}];
+  if[not 99h=type parsed; '"the order command returned an unreadable result"];
+  if[`ok in key parsed;
+    if[not .ktb.bool parsed`ok;
+      err:.ktb.errtext $[`error in key parsed; parsed`error; "order failed"];
+      'err
+     ]
+   ];
+  if[`result in key parsed; :parsed`result];
+  parsed
+  };
+.ktb.quote:{[spec]
+  if[not .ktb.local[]; '"orders are only accepted from this network"];
+  if[not 99h=type spec; '"expected a pair"];
+  if[not `pair in key spec; '"expected a pair"];
+  .ktb.orderrun `action`pair!("quote"; .ktb.s spec`pair)
+  };
+.ktb.ordercheck:{[spec]
+  if[not .ktb.local[]; '"orders are only accepted from this network"];
+  if[not 99h=type spec; '"expected an order"];
+  if[not all `pair`side`volume in key spec; '"expected a pair, side, and volume"];
+  .ktb.orderrun `action`pair`side`ordertype`volume`price!("check"; .ktb.s spec`pair; .ktb.s spec`side; .ktb.s $[`ordertype in key spec; spec`ordertype; "limit"]; .ktb.s spec`volume; .ktb.s $[`price in key spec; spec`price; ""])
+  };
+.ktb.orderplace:{[spec]
+  if[not .ktb.local[]; '"orders are only accepted from this network"];
+  if[not 99h=type spec; '"expected an order"];
+  if[not 1b~.ktb.bool $[`confirm in key spec; spec`confirm; 0b]; '"confirm the order before it is sent"];
+  if[not all `pair`side`volume in key spec; '"expected a pair, side, and volume"];
+  .ktb.orderrun `action`pair`side`ordertype`volume`price`confirm!("place"; .ktb.s spec`pair; .ktb.s spec`side; .ktb.s $[`ordertype in key spec; spec`ordertype; "limit"]; .ktb.s spec`volume; .ktb.s $[`price in key spec; spec`price; ""]; 1b)
+  };
+.ktb.openorders:{[ignored]
+  if[not .ktb.local[]; '"orders are only accepted from this network"];
+  .ktb.orderrun enlist[`action]!enlist "open"
+  };
+.ktb.ordercancel:{[spec]
+  if[not .ktb.local[]; '"orders are only accepted from this network"];
+  if[not 99h=type spec; '"expected an order id"];
+  if[not 1b~.ktb.bool $[`confirm in key spec; spec`confirm; 0b]; '"confirm the cancel before it is sent"];
+  if[not `txid in key spec; '"expected an order id"];
+  .ktb.orderrun `action`txid`confirm!("cancel"; .ktb.s spec`txid; 1b)
+  };
+.ktb.calls:`mode`catalog`columns`rows`subscribe`quote`ordercheck`orderplace`openorders`ordercancel!(.ktb.mode;.ktb.catalog;.ktb.columns;.ktb.rows;.ktb.subscribe;.ktb.quote;.ktb.ordercheck;.ktb.orderplace;.ktb.openorders;.ktb.ordercancel);
 .ktb.push:{[name;row]
   if[0=count .ktb.clients; :()];
   rec:first .ktb.plain enlist row;
@@ -268,7 +346,7 @@ if[.ktb.wantlive; .ktb.attach .ktb.addr];
 
 .ktb.mime:("html";"css";"js";"txt")!("text/html; charset=utf-8";"text/css; charset=utf-8";"text/javascript; charset=utf-8";"text/plain; charset=utf-8");
 .ktb.reply:{[status;mime;body]
-  "HTTP/1.1 ",status,"\r\nContent-Type: ",mime,"\r\nContent-Length: ",(string count body),"\r\nConnection: close\r\n\r\n",body
+  "HTTP/1.1 ",status,"\r\nContent-Type: ",mime,"\r\nCache-Control: no-store\r\nContent-Length: ",(string count body),"\r\nConnection: close\r\n\r\n",body
   };
 .ktb.missing:{.ktb.reply["404 Not Found";"text/plain"; "not found"]};
 .z.ph:{[x]
