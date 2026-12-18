@@ -324,8 +324,17 @@ stop_if() {
   done
 }
 
+save_history() {
+  if [[ ! -x "$Q" ]]; then
+    return 0
+  fi
+  echo "saving history"
+  (cd "$ROOT" && "$Q" kdb/flush.q >> "$RUN/hdb.log" 2>&1) || echo "history save failed" >&2
+}
+
 do_stop() {
   local pid args
+  save_history
   save_feed
   stop_if "krakentool" $(feed_pids) $(read_pid feed)
   rm -f "$RUN/feed.pid"
