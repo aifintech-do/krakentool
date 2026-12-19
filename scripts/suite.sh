@@ -140,8 +140,33 @@ q_pids() {
   done
 }
 
-feed_pids() {
+kraken_pids() {
   pids_matching "[k]rakentool.*--q ${ADDR}"
+}
+
+cmdline_of() {
+  tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null || true
+}
+
+feed_pids() {
+  local pid flat
+  for pid in $(kraken_pids); do
+    flat="$(cmdline_of "$pid")"
+    if [[ "$flat" == *"krakentool history"* ]]; then
+      continue
+    fi
+    echo "$pid"
+  done
+}
+
+orders_pids() {
+  local pid flat
+  for pid in $(kraken_pids); do
+    flat="$(cmdline_of "$pid")"
+    if [[ "$flat" == *"krakentool history"* ]]; then
+      echo "$pid"
+    fi
+  done
 }
 
 first_pid() {
@@ -309,6 +334,19 @@ do_start() {
     fi
   fi
 
+  if [[ -n "$(orders_pids)" ]]; then
+    remember orders "$(first_pid orders_pids)"
+    echo "orders already running ($(read_pid orders))"
+  else
+    start_one orders "$UV" run krakentool history --follow --q "$ADDR" --q-only
+    sleep 1
+    if ! alive "$(read_pid orders)"; then
+      echo "orders feed exited. Last lines of run/orders.log:" >&2
+      tail -n 8 "$RUN/orders.log" >&2 || true
+      exit 1
+    fi
+  fi
+
   echo "browser http://localhost:${BROWSER_PORT}/"
 }
 
@@ -336,6 +374,8 @@ do_stop() {
   local pid args
   save_history
   save_feed
+  stop_if "krakentool history" $(orders_pids) $(read_pid orders)
+  rm -f "$RUN/orders.pid"
   stop_if "krakentool" $(feed_pids) $(read_pid feed)
   rm -f "$RUN/feed.pid"
 
@@ -356,15 +396,17 @@ do_stop() {
 }
 
 do_status() {
-  local tick_pid browser_pid rdb_pid feed_pid
+  local tick_pid browser_pid rdb_pid feed_pid orders_pid
   tick_pid="$(port_pid "$TICK_PORT" || true)"
   browser_pid="$(port_pid "$BROWSER_PORT" || true)"
   rdb_pid="$(first_pid q_pids rdb.q)"
   feed_pid="$(first_pid feed_pids)"
+  orders_pid="$(first_pid orders_pids)"
   if alive "$tick_pid"; then echo "tick     ${ADDR}  pid ${tick_pid}"; else echo "tick     down"; fi
   if alive "$rdb_pid"; then echo "rdb      pid ${rdb_pid}"; else echo "rdb      down"; fi
   if alive "$browser_pid"; then echo "browser  http://localhost:${BROWSER_PORT}/  pid ${browser_pid}"; else echo "browser  down"; fi
   if alive "$feed_pid"; then echo "feed     pid ${feed_pid}"; else echo "feed     down"; fi
+  if alive "$orders_pid"; then echo "orders   pid ${orders_pid}"; else echo "orders   down"; fi
 }
 
 [[ $# -eq 1 ]] || usage

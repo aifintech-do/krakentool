@@ -179,7 +179,7 @@ if[0<count .ktb.path;
     "pid=$(cat $f 2>/dev/null || true)";
     "case $pid in '' ) ;; *) kill -- -$pid 2>/dev/null || true; pkill -P $pid 2>/dev/null || true; kill $pid 2>/dev/null || true ;; esac";
     "done";
-    "pgrep -f '[k]rakentool.*--q ",.ktb.addr,"' | while read pid; do kill $pid 2>/dev/null || true; done";
+    "pgrep -af '[k]rakentool.*--q ",.ktb.addr,"' | while read pid cmd; do case \" $cmd \" in *\" krakentool history \"*) ;; *) kill $pid 2>/dev/null || true ;; esac; done";
     "exit 0");
   (hsym `$"/tmp/kt-feed-stop.sh") 0: lines;
   system "sh /tmp/kt-feed-stop.sh";
