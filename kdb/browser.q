@@ -7,7 +7,7 @@
 / Pass both so Live and History are tabs on one page.
 / No argument follows localhost:5010. An address follows that tickerplant.
 / A path loads a historical database. Pass both to serve live and history together.
-/ The page calls mode, catalog, columns, rows, subscribe, quote, ordercheck, orderplace, openorders, and ordercancel. It cannot evaluate arbitrary q.
+/ The page calls mode, catalog, columns, rows, subscribe, quote, range, ordercheck, orderplace, openorders, and ordercancel. It cannot evaluate arbitrary q.
 
 .ktb.dir:{
   p:ssr[string .z.f;"\\";"/"];
@@ -62,8 +62,8 @@ if[0<count .ktb.path;
 .ktb.catalog:{[which]
   names:asc tables[];
   kind:$[10h=type which; which; ""];
-  if[kind~"history"; names:names inter `ohlcv1d`ohlcv1m`trades];
-  if[kind~"live"; names:names except `ohlcv1d`ohlcv1m`trades];
+  if[kind~"history"; names:names inter `ohlcv1d`ohlcv1m`trades`ownOrders`ownTrades];
+  if[kind~"live"; names:names except `ohlcv1d`ohlcv1m`trades`ownOrders`ownTrades];
   {[n]
     t:value n;
     `name`rows`columns!(string n; count t; string cols t)
@@ -271,18 +271,39 @@ if[0<count .ktb.path;
   if[not `pair in key spec; '"expected a pair"];
   .ktb.orderrun `action`pair!("quote"; .ktb.s spec`pair)
   };
+.ktb.keepbars:{[res]
+  if[not `candles in key res; :res];
+  system "l ",.ktb.here,"/kdb/save.q";
+  .kts.bars res`candles;
+  system "l ",.ktb.here,"/hdb";
+  `candles _ res
+  };
+.ktb.range:{[spec]
+  if[not .ktb.local[]; '"orders are only accepted from this network"];
+  if[not 99h=type spec; '"expected a pair"];
+  if[not `pair in key spec; '"expected a pair"];
+  .ktb.keepbars .ktb.orderrun `action`pair!("range"; .ktb.s spec`pair)
+  };
+.ktb.savedaily:{[]
+  syms:();
+  if[`ohlc in tables[]; syms:syms,exec distinct sym from ohlc];
+  if[`trade in tables[]; syms:syms,exec distinct sym from trade];
+  syms:distinct syms,`$"DOGE/USD";
+  {.ktb.range enlist[`pair]!enlist string x} each syms;
+  syms
+  };
 .ktb.ordercheck:{[spec]
   if[not .ktb.local[]; '"orders are only accepted from this network"];
   if[not 99h=type spec; '"expected an order"];
   if[not all `pair`side`volume in key spec; '"expected a pair, side, and volume"];
-  .ktb.orderrun `action`pair`side`ordertype`volume`price!("check"; .ktb.s spec`pair; .ktb.s spec`side; .ktb.s $[`ordertype in key spec; spec`ordertype; "limit"]; .ktb.s spec`volume; .ktb.s $[`price in key spec; spec`price; ""])
+  .ktb.orderrun `action`pair`side`ordertype`volume`price`price2`displayvol`trigger!("check"; .ktb.s spec`pair; .ktb.s spec`side; .ktb.s $[`ordertype in key spec; spec`ordertype; "limit"]; .ktb.s spec`volume; .ktb.s $[`price in key spec; spec`price; ""]; .ktb.s $[`price2 in key spec; spec`price2; ""]; .ktb.s $[`displayvol in key spec; spec`displayvol; ""]; .ktb.s $[`trigger in key spec; spec`trigger; ""])
   };
 .ktb.orderplace:{[spec]
   if[not .ktb.local[]; '"orders are only accepted from this network"];
   if[not 99h=type spec; '"expected an order"];
   if[not 1b~.ktb.bool $[`confirm in key spec; spec`confirm; 0b]; '"confirm the order before it is sent"];
   if[not all `pair`side`volume in key spec; '"expected a pair, side, and volume"];
-  .ktb.orderrun `action`pair`side`ordertype`volume`price`confirm!("place"; .ktb.s spec`pair; .ktb.s spec`side; .ktb.s $[`ordertype in key spec; spec`ordertype; "limit"]; .ktb.s spec`volume; .ktb.s $[`price in key spec; spec`price; ""]; 1b)
+  .ktb.orderrun `action`pair`side`ordertype`volume`price`price2`displayvol`trigger`confirm!("place"; .ktb.s spec`pair; .ktb.s spec`side; .ktb.s $[`ordertype in key spec; spec`ordertype; "limit"]; .ktb.s spec`volume; .ktb.s $[`price in key spec; spec`price; ""]; .ktb.s $[`price2 in key spec; spec`price2; ""]; .ktb.s $[`displayvol in key spec; spec`displayvol; ""]; .ktb.s $[`trigger in key spec; spec`trigger; ""]; 1b)
   };
 .ktb.openorders:{[ignored]
   if[not .ktb.local[]; '"orders are only accepted from this network"];
@@ -295,7 +316,7 @@ if[0<count .ktb.path;
   if[not `txid in key spec; '"expected an order id"];
   .ktb.orderrun `action`txid`confirm!("cancel"; .ktb.s spec`txid; 1b)
   };
-.ktb.calls:`mode`catalog`columns`rows`subscribe`quote`ordercheck`orderplace`openorders`ordercancel!(.ktb.mode;.ktb.catalog;.ktb.columns;.ktb.rows;.ktb.subscribe;.ktb.quote;.ktb.ordercheck;.ktb.orderplace;.ktb.openorders;.ktb.ordercancel);
+.ktb.calls:`mode`catalog`columns`rows`subscribe`quote`range`ordercheck`orderplace`openorders`ordercancel!(.ktb.mode;.ktb.catalog;.ktb.columns;.ktb.rows;.ktb.subscribe;.ktb.quote;.ktb.range;.ktb.ordercheck;.ktb.orderplace;.ktb.openorders;.ktb.ordercancel);
 .ktb.push:{[name;row]
   if[0=count .ktb.clients; :()];
   rec:first .ktb.plain enlist row;

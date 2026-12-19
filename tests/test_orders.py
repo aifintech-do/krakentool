@@ -41,6 +41,10 @@ def scripted(replies: dict[str, tuple[int, str]]) -> tuple[list[list[str]], Any]
             key = "validate"
         elif "ticker" in argv:
             key = "ticker"
+        elif "ohlc" in argv:
+            key = "ohlc"
+        elif "volume" in argv:
+            key = "volume"
         elif "open-orders" in argv:
             key = "open"
         elif "cancel" in argv:
@@ -90,7 +94,7 @@ class ArgvTests(unittest.TestCase):
         self.assertNotIn("--validate", place)
         self.assertNotIn("--verbose", place)
         self.assertEqual(place[5:11], ["order", "buy", "DOGE/USD", "50", "--type", "limit"])
-        self.assertEqual(place[-3:], ["--price", "0.02", "--yes"])
+        self.assertEqual(place[-2:], ["--price=0.02", "--yes"])
 
     def test_market_argv_has_no_price(self) -> None:
         raw = dict(LIMIT)
@@ -99,6 +103,56 @@ class ArgvTests(unittest.TestCase):
         self.assertNotIn("--price", argv)
         self.assertIn("--type", argv)
         self.assertEqual(argv[argv.index("--type") + 1], "market")
+
+    def test_stop_loss_limit_sends_both_prices(self) -> None:
+        raw = dict(LIMIT)
+        raw["ordertype"] = "stop-loss-limit"
+        raw["price"] = "0.03"
+        raw["price2"] = "0.029"
+        raw["trigger"] = "index"
+        argv = order_argv("kraken", normalize_order(raw), validate=True)
+        self.assertEqual(argv[argv.index("--type") + 1], "stop-loss-limit")
+        self.assertIn("--price=0.03", argv)
+        self.assertIn("--price2=0.029", argv)
+        self.assertEqual(argv[argv.index("--trigger") + 1], "index")
+        self.assertIn("--validate", argv)
+
+    def test_trailing_stop_requires_a_relative_offset(self) -> None:
+        raw = dict(LIMIT)
+        raw["ordertype"] = "trailing-stop"
+        raw["price"] = "500"
+        with self.assertRaises(OrderError):
+            normalize_order(raw)
+        raw["price"] = "+2%"
+        raw["price2"] = "-1%"
+        spec = normalize_order(raw)
+        self.assertEqual(spec["price"], "+2%")
+        self.assertEqual(spec["price2"], "")
+        argv = order_argv("kraken", spec, validate=True)
+        self.assertIn("--price=+2%", argv)
+        self.assertFalse(any(item.startswith("--price2") for item in argv))
+
+    def test_trailing_limit_offset_stays_one_argument(self) -> None:
+        raw = dict(LIMIT)
+        raw["ordertype"] = "trailing-stop-limit"
+        raw["price"] = "+2%"
+        raw["price2"] = "-1%"
+        argv = order_argv("kraken", normalize_order(raw), validate=True)
+        self.assertIn("--price=+2%", argv)
+        self.assertIn("--price2=-1%", argv)
+        self.assertNotIn("-1%", argv)
+
+    def test_iceberg_requires_a_display_volume(self) -> None:
+        raw = dict(LIMIT)
+        raw["ordertype"] = "iceberg"
+        with self.assertRaises(OrderError):
+            normalize_order(raw)
+        raw["displayvol"] = "10"
+        argv = order_argv("kraken", normalize_order(raw), validate=True)
+        self.assertIn("--displayvol=10", argv)
+        raw["displayvol"] = "1"
+        with self.assertRaises(OrderError):
+            normalize_order(raw)
 
 
 class DispatchTests(unittest.TestCase):
@@ -178,6 +232,9 @@ class DispatchTests(unittest.TestCase):
                                     "vol_exec": "0.0",
                                     "descr": {
                                         "pair": "XDGUSD",
+                                        "side": "buy",
+                                        "ordertype": "limit",
+                                        "price": "0.0200000",
                                         "order": "buy 50.00 XDGUSD @ limit 0.0200000",
                                     },
                                 }
@@ -191,6 +248,87 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(result["orders"][0]["txid"], "OVDJZC-GPEVX-YVWRXZ")
         self.assertTrue(result["orders"][0]["cancelable"])
         self.assertEqual(result["orders"][0]["filled"], "0.0")
+        self.assertEqual(result["orders"][0]["price"], "0.0200000")
+        self.assertEqual(result["orders"][0]["distance"], "")
+
+    def test_open_order_distance_is_percent_from_last(self) -> None:
+        _calls, run = scripted(
+            {
+                "open": (
+                    0,
+                    json.dumps(
+                        {
+                            "open": {
+                                "OVDJZC-GPEVX-YVWRXZ": {
+                                    "status": "open",
+                                    "vol": "50.0",
+                                    "vol_exec": "0.0",
+                                    "descr": {
+                                        "pair": "XDGUSD",
+                                        "side": "buy",
+                                        "ordertype": "limit",
+                                        "price": "0.02",
+                                        "order": "buy 50.00 XDGUSD @ limit 0.0200000",
+                                    },
+                                }
+                            }
+                        }
+                    ),
+                ),
+                "ticker": (
+                    0,
+                    json.dumps({"DOGE/USD": {"last_price": "0.04", "bid_price": "0.039", "ask_price": "0.041"}}),
+                ),
+            }
+        )
+        result = dispatch({"action": "open"}, runner=run, binary="kraken")
+        self.assertEqual(result["orders"][0]["side"], "buy")
+        self.assertEqual(result["orders"][0]["market"], "0.04")
+        self.assertEqual(result["orders"][0]["distance"], "-50.00")
+        self.assertEqual(_calls[1][6], "DOGE/USD")
+        self.assertEqual(result["orders"][0]["cost"], "1 USD")
+        self.assertEqual(result["orders"][0]["fee"], "")
+
+    def test_open_order_cost_includes_the_maker_fee(self) -> None:
+        _calls, run = scripted(
+            {
+                "open": (
+                    0,
+                    json.dumps(
+                        {
+                            "open": {
+                                "OQXCGG-DJBXI-ZXJHJM": {
+                                    "status": "open",
+                                    "volume": "0.0001",
+                                    "volume_executed": "0.0",
+                                    "descr": {
+                                        "pair": "XBTUSD",
+                                        "side": "buy",
+                                        "ordertype": "limit",
+                                        "price": "40000.0",
+                                        "order": "buy 0.0001 XBTUSD @ limit 40000.0",
+                                    },
+                                }
+                            }
+                        }
+                    ),
+                ),
+                "ticker": (0, json.dumps({"BTC/USD": {"last_price": "47000", "bid_price": "46999", "ask_price": "47000"}})),
+                "volume": (
+                    0,
+                    json.dumps(
+                        {
+                            "fees": {"XXBTZUSD": {"fee": "0.8000", "minfee": "0.0500"}},
+                            "fees_maker": {"XXBTZUSD": {"fee": "0.4000", "minfee": "0.0000"}},
+                        }
+                    ),
+                ),
+            }
+        )
+        result = dispatch({"action": "open"}, runner=run, binary="kraken")
+        self.assertEqual(result["orders"][0]["cost"], "4 USD")
+        self.assertEqual(result["orders"][0]["fee"], "0.016 USD")
+        self.assertEqual(_calls[2][5:8], ["volume", "--pair", "BTC/USD"])
 
     def test_cancel_requires_confirm_and_a_real_id(self) -> None:
         calls, run = scripted({"cancel": (0, json.dumps({"status": "canceled"}))})
@@ -207,11 +345,50 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(result["txid"], "OVDJZC-GPEVX-YVWRXZ")
         self.assertEqual(calls[0][-2:], ["OVDJZC-GPEVX-YVWRXZ", "--yes"])
 
+    def test_week_range_uses_daily_candles(self) -> None:
+        day = 86400
+        end = 1_800_000_000
+        calls, run = scripted(
+            {
+                "ohlc": (
+                    0,
+                    json.dumps(
+                        {
+                            "pair": "BTCUSD",
+                            "candles": [
+                                {"time": end - 400 * day, "high": "200000", "low": "1"},
+                                {"time": end - 10 * day, "high": "120000", "low": "40000"},
+                                {"time": end, "high": "110000", "low": "45000"},
+                            ],
+                        }
+                    ),
+                )
+            }
+        )
+        result = dispatch({"action": "range", "pair": "btc/usd"}, runner=run, binary="kraken")
+        self.assertEqual(result["pair"], "BTC/USD")
+        self.assertEqual(result["low"], "40000")
+        self.assertEqual(result["high"], "120000")
+        self.assertEqual(result["days"], 2)
+        self.assertEqual(len(result["candles"]), 3)
+        self.assertEqual(result["candles"][0]["sym"], "BTC/USD")
+        self.assertEqual(calls[0][5:9], ["ohlc", "BTC/USD", "--interval", "1440"])
+
     def test_rejection_uses_the_kraken_message(self) -> None:
         _calls, run = scripted({"ticker": (1, json.dumps({"error": "Unknown asset pair"}))})
         with self.assertRaises(OrderError) as caught:
             dispatch({"action": "quote", "pair": "DOGE/USD"}, runner=run, binary="kraken")
         self.assertIn("Unknown asset pair", str(caught.exception))
+
+    def test_rejection_prefers_the_kraken_message(self) -> None:
+        _calls, run = scripted(
+            {"validate": (1, json.dumps({"error": "api", "message": "EGeneral:Invalid arguments:display volume minimum not met"}))}
+        )
+        raw = dict(LIMIT)
+        raw["action"] = "check"
+        with self.assertRaises(OrderError) as caught:
+            dispatch(raw, runner=run, binary="kraken")
+        self.assertIn("display volume minimum not met", str(caught.exception))
 
     def test_secret_text_is_not_returned(self) -> None:
         _calls, run = scripted({"ticker": (1, json.dumps({"error": "bad api_key secret"}))})

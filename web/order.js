@@ -10,6 +10,7 @@
   const statusEl = document.getElementById("status");
   const bannerEl = document.getElementById("banner");
   const quoteEl = document.getElementById("quote");
+  const rangeEl = document.getElementById("range");
   const previewEl = document.getElementById("preview");
   const resultEl = document.getElementById("result");
   const themeToggleEl = document.getElementById("theme-toggle");
@@ -19,6 +20,14 @@
   const volumeEl = document.getElementById("volume");
   const priceEl = document.getElementById("price");
   const priceLabel = document.getElementById("price-label");
+  const priceCaption = document.getElementById("price-caption");
+  const price2El = document.getElementById("price2");
+  const price2Label = document.getElementById("price2-label");
+  const price2Caption = document.getElementById("price2-caption");
+  const displayEl = document.getElementById("displayvol");
+  const displayLabel = document.getElementById("display-label");
+  const triggerEl = document.getElementById("trigger");
+  const triggerLabel = document.getElementById("trigger-label");
   const confirmEl = document.getElementById("confirm");
   const confirmLabel = document.getElementById("confirm-label");
   const placeEl = document.getElementById("place");
@@ -67,6 +76,7 @@
     socket.onopen = function () {
       setStatus("Connected", "ok");
       refreshQuote();
+      refreshRange();
       refreshOrders();
     };
     socket.onclose = function () {
@@ -93,13 +103,26 @@
   }
 
   function formSpec() {
+    const kind = typeEl.value;
     return {
       pair: pairEl.value.trim(),
       side: sideEl.value,
-      ordertype: typeEl.value,
+      ordertype: kind,
       volume: volumeEl.value.trim(),
-      price: typeEl.value === "market" ? "" : priceEl.value.trim()
+      price: kind === "market" ? "" : priceEl.value.trim(),
+      price2: needsPrice2(kind) ? price2El.value.trim() : "",
+      displayvol: kind === "iceberg" ? displayEl.value.trim() : "",
+      trigger: needsTrigger(kind) ? triggerEl.value : ""
     };
+  }
+
+  function needsPrice2(kind) {
+    return kind === "stop-loss-limit" || kind === "take-profit-limit" || kind === "trailing-stop-limit";
+  }
+
+  function needsTrigger(kind) {
+    return kind === "stop-loss" || kind === "take-profit" || kind === "stop-loss-limit"
+      || kind === "take-profit-limit" || kind === "trailing-stop" || kind === "trailing-stop-limit";
   }
 
   function showAccount(result) {
@@ -130,6 +153,19 @@
     });
   }
 
+  function refreshRange() {
+    const pair = pairEl.value.trim();
+    rangeEl.textContent = "52-week range loads with the pair.";
+    call("range", { pair: pair }).then(function (result) {
+      if (pairEl.value.trim() !== pair) return;
+      rangeEl.textContent = result.pair + " 52-week low " + formatPrice(result.low)
+        + "  high " + formatPrice(result.high);
+    }).catch(function (err) {
+      if (pairEl.value.trim() !== pair) return;
+      rangeEl.textContent = err.message || "52-week range failed";
+    });
+  }
+
   function clearCheck() {
     checkGen += 1;
     busy = false;
@@ -142,15 +178,28 @@
     placeEl.classList.toggle("ready", confirmEl.checked && !busy);
     placeEl.disabled = false;
     const spec = formSpec();
-    const price = spec.ordertype === "limit" ? " at " + spec.price : " at market";
-    confirmLabel.textContent = "Tick to place " + spec.side + " " + spec.volume + " " + spec.pair + price + ".";
+    let price = " at market";
+    if (spec.ordertype === "limit" || spec.ordertype === "iceberg") price = " at " + spec.price;
+    else if (spec.ordertype !== "market") price = " trigger " + spec.price + (spec.price2 ? " limit " + spec.price2 : "");
+    confirmLabel.textContent = "Tick to place " + spec.side + " " + spec.volume + " " + spec.pair + " " + spec.ordertype + price + ".";
     placeEl.textContent = account === "live" ? "Place live order" : "Place order";
   }
 
   function syncPrice() {
-    const market = typeEl.value === "market";
+    const kind = typeEl.value;
+    const market = kind === "market";
+    const trailing = kind === "trailing-stop" || kind === "trailing-stop-limit";
     priceLabel.hidden = market;
     priceEl.required = !market;
+    if (kind === "limit" || kind === "iceberg") priceCaption.textContent = "Price";
+    else if (trailing) priceCaption.textContent = "Trail offset";
+    else priceCaption.textContent = "Trigger price";
+    price2Label.hidden = !needsPrice2(kind);
+    price2El.required = needsPrice2(kind);
+    price2Caption.textContent = kind === "trailing-stop-limit" ? "Limit offset" : "Limit price";
+    displayLabel.hidden = kind !== "iceberg";
+    displayEl.required = kind === "iceberg";
+    triggerLabel.hidden = !needsTrigger(kind);
     syncPlace();
   }
 
@@ -168,6 +217,10 @@
       filled.textContent = order.filled || "0";
       const status = document.createElement("td");
       status.textContent = order.status || "";
+      const distance = document.createElement("td");
+      distance.textContent = order.distance ? order.distance + "%" : "—";
+      const cost = document.createElement("td");
+      cost.textContent = order.fee ? order.cost + ", fee " + order.fee : (order.cost || "—");
       const action = document.createElement("td");
       if (order.cancelable && order.txid) {
         const button = document.createElement("button");
@@ -185,7 +238,7 @@
         });
         action.appendChild(button);
       }
-      row.append(text, volume, filled, status, action);
+      row.append(text, volume, filled, status, distance, cost, action);
       rowsEl.appendChild(row);
     });
   }
@@ -214,6 +267,7 @@
       const parts = [];
       if (result.summary) parts.push(result.summary);
       if (result.notional) parts.push("Notional " + result.notional);
+      if (result.cost) parts.push("Cost " + result.cost + (result.fee ? ", fee " + result.fee : ""));
       if (result.note) parts.push(result.note);
       previewEl.textContent = parts.join(" ");
     }).catch(function (err) {
@@ -267,11 +321,14 @@
     event.preventDefault();
     checkOrder();
   });
-  [pairEl, sideEl, typeEl, volumeEl, priceEl].forEach(function (el) {
+  [pairEl, sideEl, typeEl, volumeEl, priceEl, price2El, displayEl, triggerEl].forEach(function (el) {
     el.addEventListener("input", clearCheck);
     el.addEventListener("change", function () {
       clearCheck();
-      if (el === pairEl) refreshQuote();
+      if (el === pairEl) {
+        refreshQuote();
+        refreshRange();
+      }
       if (el === typeEl) syncPrice();
     });
   });
