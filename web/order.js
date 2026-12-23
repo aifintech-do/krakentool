@@ -40,6 +40,8 @@
   let account = "live";
   let busy = false;
   let checkGen = 0;
+  let ordersGen = 0;
+  let tradeLoaded = false;
 
   function setStatus(text, kind) {
     statusEl.textContent = text;
@@ -69,25 +71,55 @@
     });
   }
 
+  function socketOpen() {
+    return socket && socket.readyState === WebSocket.OPEN;
+  }
+
+  function stillOnTrade() {
+    return document.visibilityState === "visible" && socketOpen();
+  }
+
+  function loadTrade() {
+    tradeLoaded = true;
+    refreshOrders().then(function () {
+      if (!stillOnTrade()) return;
+      return refreshQuote();
+    }).then(function () {
+      if (!stillOnTrade()) return;
+      refreshRange();
+    });
+  }
+
   function connect() {
     const scheme = location.protocol === "https:" ? "wss://" : "ws://";
-    socket = new WebSocket(scheme + location.host + "/");
+    if (socket) {
+      socket.onopen = null;
+      socket.onclose = null;
+      socket.onerror = null;
+      socket.onmessage = null;
+      try { socket.close(); } catch (err) {}
+    }
+    const next = new WebSocket(scheme + location.host + "/");
+    socket = next;
     setStatus("Connecting", "");
-    socket.onopen = function () {
+    next.onopen = function () {
+      if (socket !== next) return;
       setStatus("Connected", "ok");
-      refreshQuote();
-      refreshRange();
-      refreshOrders();
+      tradeLoaded = false;
+      loadTrade();
     };
-    socket.onclose = function () {
+    next.onclose = function () {
+      if (socket !== next) return;
       setStatus("Disconnected", "bad");
       pending.forEach(function (item) { item.reject(new Error("connection closed")); });
       pending.clear();
     };
-    socket.onerror = function () {
+    next.onerror = function () {
+      if (socket !== next) return;
       setStatus("Connection failed", "bad");
     };
-    socket.onmessage = function (event) {
+    next.onmessage = function (event) {
+      if (socket !== next) return;
       let message;
       try {
         message = JSON.parse(event.data);
@@ -100,6 +132,15 @@
       if (message.ok) item.resolve(message.result);
       else item.reject(new Error(message.error || "request failed"));
     };
+  }
+
+  function showTrade() {
+    if (socketOpen()) {
+      if (tradeLoaded) refreshOrders();
+      return;
+    }
+    if (socket && socket.readyState === WebSocket.CONNECTING) return;
+    connect();
   }
 
   function formSpec() {
@@ -140,6 +181,15 @@
     return String(value);
   }
 
+  function formatOrderTime(value) {
+    if (!value) return "—";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return String(value);
+    const pad = function (part) { return String(part).padStart(2, "0"); };
+    return date.getFullYear() + "-" + pad(date.getMonth() + 1) + "-" + pad(date.getDate())
+      + " " + pad(date.getHours()) + ":" + pad(date.getMinutes()) + ":" + pad(date.getSeconds());
+  }
+
   function showQuote(result) {
     showAccount(result);
     quoteEl.textContent = result.pair + " last " + formatPrice(result.last)
@@ -148,7 +198,7 @@
   }
 
   function refreshQuote() {
-    call("quote", { pair: pairEl.value.trim() }).then(showQuote).catch(function (err) {
+    return call("quote", { pair: pairEl.value.trim() }).then(showQuote).catch(function (err) {
       quoteEl.textContent = err.message || "Quote failed";
     });
   }
@@ -156,7 +206,7 @@
   function refreshRange() {
     const pair = pairEl.value.trim();
     rangeEl.textContent = "52-week range loads with the pair.";
-    call("range", { pair: pair }).then(function (result) {
+    return call("range", { pair: pair }).then(function (result) {
       if (pairEl.value.trim() !== pair) return;
       rangeEl.textContent = result.pair + " 52-week low " + formatPrice(result.low)
         + "  high " + formatPrice(result.high);
@@ -211,6 +261,8 @@
       const row = document.createElement("tr");
       const text = document.createElement("td");
       text.textContent = order.text || order.txid || "";
+      const when = document.createElement("td");
+      when.textContent = formatOrderTime(order.time);
       const volume = document.createElement("td");
       volume.textContent = order.volume || "";
       const filled = document.createElement("td");
@@ -238,16 +290,24 @@
         });
         action.appendChild(button);
       }
-      row.append(text, volume, filled, status, distance, cost, action);
+      row.append(text, when, volume, filled, status, distance, cost, action);
       rowsEl.appendChild(row);
     });
   }
 
   function refreshOrders() {
-    call("openorders", {}).then(function (result) {
+    const gen = ++ordersGen;
+    if (!rowsEl.children.length) {
+      emptyEl.hidden = false;
+      emptyEl.textContent = "Loading open orders…";
+    }
+    return call("openorders", {}).then(function (result) {
+      if (gen !== ordersGen) return;
       showAccount(result);
+      emptyEl.textContent = "No open orders.";
       renderOrders(result && result.orders);
     }).catch(function (err) {
+      if (gen !== ordersGen) return;
       emptyEl.hidden = false;
       emptyEl.textContent = err.message || "Open orders failed";
     });
@@ -343,5 +403,17 @@
   });
   applyTheme(currentTheme());
   syncPrice();
+  window.addEventListener("pageshow", showTrade);
+  window.addEventListener("pagehide", function () {
+    if (!socket) return;
+    socket.onopen = null;
+    socket.onclose = null;
+    socket.onerror = null;
+    socket.onmessage = null;
+    try { socket.close(); } catch (err) {}
+  });
+  document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "visible") showTrade();
+  });
   connect();
 })();

@@ -28,12 +28,17 @@
   days:days where not null days;
   / Read the mapped table once. A later partition write makes that map stale.
   existing:$[`ohlcv1d in tables[]; 0!select time, sym, asset, interval, open, high, low, close, vwap, volume, n, gap from ohlcv1d; ()];
-  {[tab;held;day]
+  lastDay:max days;
+  {[tab;held;lastDay;day]
     fresh:select from tab where day=`date$time;
     old:select from held where day=`date$time;
-    if[count old; old:select from old where not sym in exec distinct sym from fresh];
-    .kts.put[`ohlcv1d; $[0=count old; fresh; old,fresh]; day]
-    }[t;existing] each days;
+    missing:select from fresh where not sym in exec distinct sym from old;
+    / Older days stay put once both symbols are stored. The latest day is rewritten.
+    if[(day=lastDay) or count missing;
+      if[count old; old:select from old where not sym in exec distinct sym from fresh];
+      .kts.put[`ohlcv1d; $[0=count old; fresh; old,fresh]; day]
+     ]
+    }[t;existing;lastDay] each days;
   .Q.chk .kts.root[];
   count t
   }

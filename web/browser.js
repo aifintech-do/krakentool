@@ -10,11 +10,15 @@
   const summaryEl = document.getElementById("summary");
   const limitEl = document.getElementById("limit");
   const symEl = document.getElementById("sym");
+  const dateEl = document.getElementById("date");
+  const dateLabel = document.getElementById("date-label");
+  const dateListEl = document.getElementById("history-dates");
   const quickEl = document.getElementById("quick");
   const autoEl = document.getElementById("auto");
   const gridEl = document.getElementById("grid");
   const chartEl = document.getElementById("chart");
   const chartEmptyEl = document.getElementById("chart-empty");
+  const chartLegendEl = document.getElementById("chart-legend");
   const themeToggleEl = document.getElementById("theme-toggle");
   const seriesEl = document.getElementById("chart-series");
   const chartSymEl = document.getElementById("chart-sym");
@@ -50,6 +54,9 @@
   let view = "live";
   let mode = { live: false, history: false, channels: ["ticker", "trade"] };
   let activeChannels = ["ticker", "trade"];
+  let gridColumns = "";
+  let savedFilter = null;
+  const filterColumns = new Set(["sym", "asset", "kind", "side"]);
 
   function setStatus(text, kind) {
     statusEl.textContent = text;
@@ -128,6 +135,7 @@
       button.append(name, count);
       button.addEventListener("click", function () {
         selected = table.name;
+        savedFilter = null;
         renderTables();
         loadRows();
       });
@@ -169,6 +177,7 @@
     headingEl.textContent = live ? "Live" : "History";
     subscribeBar.hidden = !live;
     liveLabel.hidden = !live;
+    dateLabel.hidden = live;
     if (live && mode.live) {
       autoEl.checked = true;
       setStatus("Live " + (mode.source || ""), "ok");
@@ -180,8 +189,34 @@
     }
   }
 
+  function historyDate() {
+    return view === "history" ? dateEl.value : "";
+  }
+
+  function fillDates(days) {
+    const list = Array.isArray(days) ? days : [];
+    dateListEl.replaceChildren();
+    list.forEach(function (day) {
+      const option = document.createElement("option");
+      option.value = day;
+      dateListEl.appendChild(option);
+    });
+    if (list.length) {
+      dateEl.min = list[0];
+      dateEl.max = list[list.length - 1];
+      if (dateEl.value && (dateEl.value < dateEl.min || dateEl.value > dateEl.max)) dateEl.value = "";
+    } else {
+      dateEl.removeAttribute("min");
+      dateEl.removeAttribute("max");
+    }
+  }
+
   function loadCatalog() {
-    call("catalog", view).then(function (rows) {
+    const spec = view === "history" ? { view: view, date: historyDate() } : view;
+    const datesReady = view === "history" ? call("dates", null) : Promise.resolve([]);
+    Promise.all([call("catalog", spec), datesReady]).then(function (pair) {
+      const rows = pair[0];
+      if (view === "history") fillDates(pair[1]);
       catalog = Array.isArray(rows) ? rows : [];
       if (!selected && catalog.length) {
         const preferredName = view === "history" ? "trades" : "trade";
@@ -406,9 +441,32 @@
   function showChartMessage(text) {
     chartEmptyEl.hidden = false;
     chartEmptyEl.textContent = text;
+    renderLegend([]);
     clearSeries();
     chartKey = "";
     readoutEl.textContent = "The loaded rows, oldest at the left.";
+  }
+
+  function seriesLabel(name) {
+    if (name === "bid") return "Bid";
+    if (name === "ask") return "Ask";
+    if (name === "lastPx") return "Last";
+    return name;
+  }
+
+  function renderLegend(items) {
+    chartLegendEl.replaceChildren();
+    items.forEach(function (item) {
+      const entry = document.createElement("li");
+      const swatch = document.createElement("span");
+      swatch.className = "swatch";
+      swatch.style.background = item.color;
+      const label = document.createElement("span");
+      label.textContent = item.label;
+      entry.append(swatch, label);
+      chartLegendEl.appendChild(entry);
+    });
+    chartLegendEl.hidden = !items.length;
   }
 
   function drawChart() {
@@ -463,6 +521,19 @@
     const format = priceFormat(chartSpan);
     const colors = chartColors();
     const lineColors = { bid: "#26a69a", ask: "#ef5350", lastPx: colors.last };
+    if (kind === "ohlc") {
+      renderLegend([
+        { label: "Up", color: "#26a69a" },
+        { label: "Down", color: "#ef5350" },
+      ]);
+    } else {
+      renderLegend(fields.map(function (field, index) {
+        return {
+          label: seriesLabel(field),
+          color: lineColors[field] || ["#26a69a", "#2962ff", "#ef5350"][index % 3],
+        };
+      }));
+    }
     const key = [currentTheme(), kind, series, chartSymEl.value, selected].join("|");
     const rebuilt = key !== chartKey;
     if (rebuilt) {
@@ -534,32 +605,56 @@
     }
   }
 
+  function canFilter(name) {
+    return filterColumns.has(String(name || "").toLowerCase());
+  }
+
   function columnDefs(meta) {
     return (meta || []).map(function (column) {
-      const code = String(column.t || "");
+      const name = String(column.c || "");
+      const filtered = canFilter(name);
       return {
         field: column.c,
         sortable: true,
-        filter: numeric.has(code) ? "agNumberColumnFilter" : "agTextColumnFilter",
+        filter: filtered ? "agTextColumnFilter" : false,
         resizable: true,
+        getQuickFilterText: filtered ? undefined : function () { return ""; },
       };
     });
+  }
+
+  function columnKey(meta) {
+    return (meta || []).map(function (column) { return column.c; }).join(",");
+  }
+
+  function captureFilter() {
+    if (!gridApi) return;
+    savedFilter = gridApi.getFilterModel();
+  }
+
+  function restoreFilter() {
+    if (!gridApi) return;
+    if (savedFilter) gridApi.setFilterModel(savedFilter);
+    gridApi.setGridOption("quickFilterText", quickEl.value);
   }
 
   function loadRows() {
     if (!selected) return;
     const spec = { table: selected, limit: Number(limitEl.value) };
     const sym = symEl.value.trim();
+    const day = historyDate();
     if (sym) spec.sym = sym;
+    if (day) spec.date = day;
     Promise.all([call("columns", selected), call("rows", spec)]).then(function (pair) {
       const meta = pair[0];
       const rows = pair[1];
       const loaded = Array.isArray(rows) ? rows.length : 0;
       const known = catalog.find(function (table) { return table.name === selected; });
       const total = known ? known.rows : loaded;
+      const scope = day ? " on " + day : "";
       summaryEl.textContent = sym
-        ? selected + ": " + loaded + " latest rows for " + sym
-        : selected + ": showing " + loaded + " of " + total;
+        ? selected + ": " + loaded + " latest rows for " + sym + scope
+        : selected + ": showing " + loaded + " of " + total + scope;
       if (!gridApi) {
         gridApi = agGrid.createGrid(gridEl, {
           columnDefs: columnDefs(meta),
@@ -570,9 +665,18 @@
           paginationPageSize: 100,
           paginationPageSizeSelector: [50, 100, 200],
         });
+        gridColumns = columnKey(meta);
+        restoreFilter();
       } else {
-        gridApi.setGridOption("columnDefs", columnDefs(meta));
+        captureFilter();
+        const nextColumns = columnKey(meta);
+        if (nextColumns !== gridColumns) {
+          gridApi.setGridOption("columnDefs", columnDefs(meta));
+          gridColumns = nextColumns;
+          savedFilter = null;
+        }
         gridApi.setGridOption("rowData", rows);
+        restoreFilter();
       }
       chartMeta = meta || [];
       syncSeries(chartMeta);
@@ -634,6 +738,7 @@
     if (next === "history" && !mode.history) return;
     view = next;
     selected = "";
+    savedFilter = null;
     chartSymKey = "";
     showView();
     loadCatalog();
@@ -680,7 +785,11 @@
 
   document.getElementById("toolbar").addEventListener("submit", function (event) {
     event.preventDefault();
-    loadRows();
+    if (view === "history") loadCatalog();
+    else loadRows();
+  });
+  dateEl.addEventListener("change", function () {
+    if (view === "history") loadCatalog();
   });
   document.getElementById("refresh-catalog").addEventListener("click", loadCatalog);
   quickEl.addEventListener("input", function () {

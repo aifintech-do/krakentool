@@ -24,13 +24,18 @@ CHANNELS="${KRAKENTOOL_CHANNELS:-ticker,trade}"
 
 mkdir -p "$RUN"
 
-if [[ -n "${QHOME:-}" && -x "${QHOME}/l64/q" ]]; then
+if [[ -n "${QHOME:-}" && -x "${QHOME}/bin/q" ]]; then
+  Q="${QHOME}/bin/q"
+elif [[ -n "${QHOME:-}" && -x "${QHOME}/l64/q" ]]; then
   Q="${QHOME}/l64/q"
+elif [[ -x /home/vijay/.kx/bin/q ]]; then
+  QHOME=/home/vijay/.kx
+  Q="${QHOME}/bin/q"
 elif [[ -x /home/vijay/q/l64/q ]]; then
   QHOME=/home/vijay/q
   Q="${QHOME}/l64/q"
 else
-  echo "q was not found. Set QHOME to the directory that contains l64/q." >&2
+  echo "q was not found. Set QHOME to the directory that contains bin/q or l64/q." >&2
   exit 1
 fi
 export QHOME

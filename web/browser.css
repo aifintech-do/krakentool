@@ -310,6 +310,39 @@ button {
 
 .chart-empty[hidden] { display: none; }
 
+.chart-legend {
+  position: absolute;
+  top: 10px;
+  left: 10px;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  margin: 0;
+  padding: 6px 8px;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  color: var(--ink);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.chart-legend[hidden] { display: none; }
+
+.chart-legend li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chart-legend .swatch {
+  width: 16px;
+  height: 3px;
+  border-radius: 2px;
+}
+
 [data-theme="dark"] .ag-theme-quartz,
 [data-theme="dark"] .ag-theme-quartz-dark,
 [data-theme="dark"].ag-theme-quartz,

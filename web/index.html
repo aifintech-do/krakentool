@@ -91,8 +91,12 @@
         <label>Symbol
           <input id="sym" type="text" placeholder="BTC/USD" autocomplete="off" spellcheck="false">
         </label>
+        <label id="date-label" hidden>Date
+          <input id="date" type="date" list="history-dates">
+        </label>
+        <datalist id="history-dates"></datalist>
         <label class="grow">Find
-          <input id="quick" type="search" placeholder="Filter the loaded rows" autocomplete="off">
+          <input id="quick" type="search" placeholder="Filter sym, asset, kind, side" autocomplete="off">
         </label>
         <label class="check"><input id="auto" type="checkbox"> Live</label>
         <button id="load" type="submit">Load</button>
@@ -111,6 +115,7 @@
         </div>
         <div class="chart-stage">
           <div id="chart" role="img" aria-label="Chart of the loaded rows"></div>
+          <ul id="chart-legend" class="chart-legend" hidden></ul>
           <p id="chart-empty" class="chart-empty" hidden>The loaded rows, oldest at the left.</p>
         </div>
       </section>

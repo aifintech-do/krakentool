@@ -31,7 +31,9 @@ import re
 import shutil
 import subprocess
 import sys
+from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
+from functools import reduce
 from typing import Any, Callable, Mapping
 
 from krakentool.assets import asset_class
@@ -212,41 +214,36 @@ def week_range(pair: str, *, runner: OrderRunner, binary: str) -> dict[str, Any]
     candles = body.get("candles")
     if not isinstance(candles, list) or not candles:
         raise OrderError("Kraken returned no daily candles")
-    timed = [row for row in candles if isinstance(row, dict) and _candle_time(row) is not None]
+    timed = reduce(_keep_candle, candles, [])
     if not timed:
         raise OrderError("Kraken returned no daily candles")
-    end = max(_candle_time(row) for row in timed)
+    end = reduce(lambda latest, item: item[0] if item[0] > latest else latest, timed, timed[0][0])
     start = end - 52 * 7 * 86400
-    window = [row for row in timed if _candle_time(row) >= start]
-    lows = [_decimal(row.get("low")) for row in window]
-    highs = [_decimal(row.get("high")) for row in window]
-    lows = [value for value in lows if value is not None]
-    highs = [value for value in highs if value is not None]
-    if not lows or not highs:
+    low, high, days = reduce(lambda state, item: _fold_week(state, item, start), timed, (None, None, 0))
+    if low is None or high is None:
         raise OrderError("Kraken returned no daily candles")
     kind = asset_class(symbol)
-    bars = []
-    for row in timed:
-        bars.append(
-            {
-                "time": _candle_time(row),
-                "sym": symbol,
-                "asset": kind,
-                "open": row.get("open"),
-                "high": row.get("high"),
-                "low": row.get("low"),
-                "close": row.get("close"),
-                "vwap": row.get("vwap"),
-                "volume": row.get("volume"),
-                "n": row.get("count"),
-            }
-        )
+    bars = [
+        {
+            "time": stamp,
+            "sym": symbol,
+            "asset": kind,
+            "open": row.get("open"),
+            "high": row.get("high"),
+            "low": row.get("low"),
+            "close": row.get("close"),
+            "vwap": row.get("vwap"),
+            "volume": row.get("volume"),
+            "n": row.get("count"),
+        }
+        for stamp, row in timed
+    ]
     return {
         **account_label(),
         "pair": symbol,
-        "low": _trim(min(lows)),
-        "high": _trim(max(highs)),
-        "days": len(window),
+        "low": _trim(low),
+        "high": _trim(high),
+        "days": days,
         "candles": bars,
     }
 
@@ -477,6 +474,7 @@ def _open_rows(body: Mapping[str, Any]) -> list[dict[str, Any]]:
                 "volume": _as_text(row.get("vol", row.get("volume", ""))),
                 "filled": _as_text(row.get("vol_exec", row.get("volume_executed", "0"))),
                 "status": status,
+                "time": _order_time(row.get("opentm", row.get("time"))),
                 "cancelable": bool(_TXID.fullmatch(ident)),
             }
         )
@@ -677,6 +675,20 @@ def _decimal(value: Any) -> Decimal | None:
     return number
 
 
+def _order_time(value: Any) -> str:
+    if value in (None, "", 0, "0"):
+        return ""
+    try:
+        stamp = float(value)
+    except (TypeError, ValueError):
+        text = _text(value)
+        return text
+    if stamp <= 0:
+        return ""
+    when = datetime.fromtimestamp(stamp, timezone.utc)
+    return when.strftime("%Y-%m-%dT%H:%M:%S.") + f"{when.microsecond:06d}Z"
+
+
 def _as_text(value: Any) -> str:
     if isinstance(value, str):
         return value.strip()
@@ -695,6 +707,34 @@ def _trim(amount: Decimal) -> str:
     if "." in text:
         text = text.rstrip("0").rstrip(".")
     return text or "0"
+
+
+def _keep_candle(timed: list[tuple[int, Mapping[str, Any]]], row: Any) -> list[tuple[int, Mapping[str, Any]]]:
+    if not isinstance(row, dict):
+        return timed
+    stamp = _candle_time(row)
+    if stamp is None:
+        return timed
+    timed.append((stamp, row))
+    return timed
+
+
+def _fold_week(
+    state: tuple[Decimal | None, Decimal | None, int],
+    item: tuple[int, Mapping[str, Any]],
+    start: int,
+) -> tuple[Decimal | None, Decimal | None, int]:
+    stamp, row = item
+    if stamp < start:
+        return state
+    low, high, days = state
+    row_low = _decimal(row.get("low"))
+    row_high = _decimal(row.get("high"))
+    if row_low is not None:
+        low = row_low if low is None or row_low < low else low
+    if row_high is not None:
+        high = row_high if high is None or row_high > high else high
+    return low, high, days + 1
 
 
 def _candle_time(row: Mapping[str, Any]) -> int | None:

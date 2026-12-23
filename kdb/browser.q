@@ -7,7 +7,7 @@
 / Pass both so Live and History are tabs on one page.
 / No argument follows localhost:5010. An address follows that tickerplant.
 / A path loads a historical database. Pass both to serve live and history together.
-/ The page calls mode, catalog, columns, rows, subscribe, quote, range, ordercheck, orderplace, openorders, and ordercancel. It cannot evaluate arbitrary q.
+/ The page calls mode, catalog, columns, rows, dates, subscribe, quote, range, ordercheck, orderplace, openorders, and ordercancel. It cannot evaluate arbitrary q.
 
 .ktb.dir:{
   p:ssr[string .z.f;"\\";"/"];
@@ -54,6 +54,26 @@ if[0<count .ktb.path;
   1|n&2000
   };
 .ktb.asSym:{[x] $[(abs type x)=11h; x; 10h=type x; `$x; `]};
+.ktb.asDate:{[x]
+  if[14h=abs type x; :x];
+  s:.ktb.s x;
+  if[0=count s; :0Nd];
+  s:ssr[s;"-";"."];
+  d:@[{"D"$x}; s; {0Nd}];
+  if[null d; '"expected a date"];
+  d
+  };
+.ktb.view:{[which]
+  kind:"";
+  day:0Nd;
+  if[10h=type which; kind:which];
+  if[-11h=type which; kind:string which];
+  if[99h=type which;
+    if[`view in key which; kind:.ktb.s which`view];
+    if[`date in key which; day:.ktb.asDate which`date]
+   ];
+  `kind`day!(kind; day)
+  };
 .ktb.table:{[name]
   t:.ktb.asSym name;
   if[not t in tables[]; '"unknown table"];
@@ -61,13 +81,26 @@ if[0<count .ktb.path;
   };
 .ktb.catalog:{[which]
   names:asc tables[];
-  kind:$[10h=type which; which; ""];
+  parsed:.ktb.view which;
+  kind:parsed`kind;
+  day:parsed`day;
+  if[(kind~"history") and (not null day) and not day in .ktb.week[]; '"date is outside the last week"];
   if[kind~"history"; names:names inter `ohlcv1d`ohlcv1m`trades`ownOrders`ownTrades];
   if[kind~"live"; names:names except `ohlcv1d`ohlcv1m`trades`ownOrders`ownTrades];
-  {[n]
+  {[n;day]
     t:value n;
-    `name`rows`columns!(string n; count t; string cols t)
-   } each names
+    rows:$[(not null day) and `date in cols t; count select from t where date=day; count t];
+    `name`rows`columns!(string n; rows; string cols t)
+   }[;day] each names
+  };
+.ktb.week:{[]
+  lastDay:max (.z.d; max .Q.pv);
+  firstDay:lastDay-6;
+  .Q.pv where .Q.pv within (firstDay; lastDay)
+  };
+.ktb.dates:{[ignored]
+  if[not .ktb.history; :()];
+  ssr[;".";"-"] each string .ktb.week[]
   };
 .ktb.columns:{[name]
   m:0!meta value .ktb.table name;
@@ -99,6 +132,13 @@ if[0<count .ktb.path;
   t:.ktb.table name;
   data:value t;
   if[`date in cols data;
+    day:0Nd;
+    if[(99h=type spec) and `date in key spec; day:.ktb.asDate spec`date];
+    if[not null day;
+      if[not day in .ktb.week[]; '"date is outside the last week"];
+      if[not day in .Q.pv; :()];
+      :.ktb.plain .ktb.day[data; day; wanted; lim]
+     ];
     days:desc .Q.pv;
     acc:();
     i:0;
@@ -278,18 +318,38 @@ if[0<count .ktb.path;
   system "l ",.ktb.here,"/hdb";
   `candles _ res
   };
+.ktb.hdbRange:{[pair]
+  if[not .ktb.history; :()];
+  if[not `ohlcv1d in tables[]; :()];
+  s:.ktb.asSym pair;
+  dates:@[{[x] select date from ohlcv1d where sym=x}; s; {()}];
+  if[0=count dates; :()];
+  lastDate:max dates`date;
+  if[null lastDate; :()];
+  if[lastDate<.z.d-1; :()];
+  start:lastDate-364;
+  t:select low, high from ohlcv1d where date>=start, date<=lastDate, sym=s;
+  if[300>count t; :()];
+  `pair`low`high`days!(pair; min t`low; max t`high; count t)
+  };
+.ktb.pullRange:{[pair]
+  .ktb.keepbars .ktb.orderrun `action`pair!("range"; pair)
+  };
 .ktb.range:{[spec]
   if[not .ktb.local[]; '"orders are only accepted from this network"];
   if[not 99h=type spec; '"expected a pair"];
   if[not `pair in key spec; '"expected a pair"];
-  .ktb.keepbars .ktb.orderrun `action`pair!("range"; .ktb.s spec`pair)
+  pair:.ktb.s spec`pair;
+  cached:.ktb.hdbRange pair;
+  if[count cached; :cached];
+  .ktb.pullRange pair
   };
 .ktb.savedaily:{[]
   syms:();
   if[`ohlc in tables[]; syms:syms,exec distinct sym from ohlc];
   if[`trade in tables[]; syms:syms,exec distinct sym from trade];
   syms:distinct syms,`$"DOGE/USD";
-  {.ktb.range enlist[`pair]!enlist string x} each syms;
+  {.ktb.pullRange string x} each syms;
   syms
   };
 .ktb.ordercheck:{[spec]
@@ -316,7 +376,7 @@ if[0<count .ktb.path;
   if[not `txid in key spec; '"expected an order id"];
   .ktb.orderrun `action`txid`confirm!("cancel"; .ktb.s spec`txid; 1b)
   };
-.ktb.calls:`mode`catalog`columns`rows`subscribe`quote`range`ordercheck`orderplace`openorders`ordercancel!(.ktb.mode;.ktb.catalog;.ktb.columns;.ktb.rows;.ktb.subscribe;.ktb.quote;.ktb.range;.ktb.ordercheck;.ktb.orderplace;.ktb.openorders;.ktb.ordercancel);
+.ktb.calls:`mode`catalog`columns`rows`dates`subscribe`quote`range`ordercheck`orderplace`openorders`ordercancel!(.ktb.mode;.ktb.catalog;.ktb.columns;.ktb.rows;.ktb.dates;.ktb.subscribe;.ktb.quote;.ktb.range;.ktb.ordercheck;.ktb.orderplace;.ktb.openorders;.ktb.ordercancel);
 .ktb.push:{[name;row]
   if[0=count .ktb.clients; :()];
   rec:first .ktb.plain enlist row;

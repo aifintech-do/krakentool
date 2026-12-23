@@ -228,6 +228,7 @@ class DispatchTests(unittest.TestCase):
                             "open": {
                                 "OVDJZC-GPEVX-YVWRXZ": {
                                     "status": "open",
+                                    "opentm": "1797472117.103701",
                                     "vol": "50.0",
                                     "vol_exec": "0.0",
                                     "descr": {
@@ -250,6 +251,7 @@ class DispatchTests(unittest.TestCase):
         self.assertEqual(result["orders"][0]["filled"], "0.0")
         self.assertEqual(result["orders"][0]["price"], "0.0200000")
         self.assertEqual(result["orders"][0]["distance"], "")
+        self.assertEqual(result["orders"][0]["time"], "2026-12-17T01:48:37.103701Z")
 
     def test_open_order_distance_is_percent_from_last(self) -> None:
         _calls, run = scripted(
