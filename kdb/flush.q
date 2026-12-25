@@ -10,7 +10,6 @@
   ok:@[{
     x "system \"l \",.ktb.here,\"/kdb/save.q\"";
     show x ".kts.save[]";
-    show x ".ktb.savedaily[]";
     x "system \"l \",.ktb.here,\"/hdb\"";
     1b
    }; h; { -1 "history save failed: ",x; 0b}];

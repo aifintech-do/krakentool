@@ -4,7 +4,7 @@
 
 [Kraken Spot](https://docs.kraken.com/exchange/api-reference/spot-websocket) is a public market plus an account API, so the same venue can feed a monitor, a research notebook, or a trading application. Public channels publish ticker, trades, the aggregated book, and candles for crypto and forex on one symbol format (`BTC/USD`, `EUR/USD`). Private channels and order entry use an API key. WebSocket API v2 is the current interface: normalised JSON, `BTC/USD` symbols, and both market data and order messages on a persistent connection.
 
-krakentool is a baseline on that API. It follows the live book, records your own fills and open orders, and builds a checked historical dataset you can replay before a strategy sends an order. That same stream can land in kdb+. `--q` publishes each event to a tickerplant, a realtime process keeps the rows, and `kdb/hdb.q` loads the dataset directory as a date-partitioned historical database. `kdb/browser.q` serves either set of tables in a page, and `web/order.html` checks, places, and cancels one spot order through the `kraken` CLI after an explicit confirm. Amend stays on the [Spot WebSocket reference](https://docs.kraken.com/exchange/api-reference/spot-websocket).
+krakentool is a baseline on that API. It follows the live book, records your own fills and open orders, and builds a checked historical dataset you can replay before a strategy sends an order. That same stream can land in kdb+. `--q` publishes each event to a tickerplant, a realtime process keeps the rows, and `kdb/hdb.q` loads the dataset directory as a date-partitioned historical database. `kdb/browser.q` serves either set of tables in a page. Order check, place, and cancel belong in [krakenkumo](https://github.com/aifintech-do/krakenkumo).
 
 | Layer | What it gives a trading app | In this project |
 | --- | --- | --- |
@@ -14,7 +14,6 @@ krakentool is a baseline on that API. It follows the live book, records your own
 | History | Daily and minute bars, trade ticks, a VWAP check | `krakentool dataset` |
 | kdb/q | Live tables for the stream, and a historical database from the dataset | `--q`, `kdb/tick.q`, `kdb/rdb.q`, `kdb/hdb.q` |
 | Data browser | Inspect those tables in a page | `kdb/browser.q`, AG Grid Community in `web/` |
-| Order entry | Check, place, and cancel one spot order from this machine | `http://localhost:5012/order.html` |
 
 ### API key and secret
 
@@ -23,7 +22,7 @@ Public market data needs no key. Level 3, your executions, and any later order c
 1. Sign in to Kraken Pro, open the profile menu, and choose **Settings**, then **API**.
 2. Choose **Create API key**. The description is the key’s name. Give it a name you will recognise, such as `krakentool`.
 3. Turn on **Access WebSockets API** (also shown as the WebSocket interface). That permission is what allows [`GetWebSocketsToken`](https://docs.kraken.com/api-reference/trading/get-websockets-token). Level 3 and `history` both use that token.
-4. For a read-only baseline, also turn on **Query Open Orders & Trades**. Leave **Withdraw Funds** off. Turn on **Modify Orders** and **Cancel/Close Orders** when the application places and cancels orders. The full matrix is in [API key permissions](https://docs.kraken.com/exchange/guides/rest/api-keys).
+4. For a read-only baseline, also turn on **Query Open Orders & Trades**. Leave **Withdraw Funds** off. The full matrix is in [API key permissions](https://docs.kraken.com/exchange/guides/rest/api-keys).
 5. Restrict the key to the IP addresses of the machine that will call the API, then choose **Generate key**.
 
 Kraken shows two values. The public key is the API key. The private key is the API secret. The secret is shown once; store both in a password manager. The secret is used only to sign requests. It is never sent on the wire. Signing is HMAC-SHA512 over the nonce, the body, and the path, described in [Spot REST authentication](https://docs.kraken.com/exchange/guides/rest/authentication).
@@ -284,13 +283,13 @@ Start the tickerplant, then the realtime process, then krakentool. The realtime 
 
 ### Data browser
 
-`kdb/browser.q` serves `web/` and answers `mode`, `catalog`, `columns`, `rows`, and `subscribe` for the data page. The trade page adds `quote`, `ordercheck`, `orderplace`, `openorders`, and `ordercancel`. The page is static. It draws the result with [AG Grid Community](https://www.ag-grid.com/) 32.3.3, which is MIT, Copyright (c) 2015-2024 AG GRID LTD. The permission notice shipped with the bundle is [web/vendor/ag-grid-community.MIT.txt](../web/vendor/ag-grid-community.MIT.txt). The enterprise edition is not included. The shape of the call, a JSON object with an id and a function name, follows the approach in KX's article [Single Page Applications and kdb+](https://kx.com/blog/single-page-applications-and-kdb-react/). [ticktrackerkdb](https://github.com/vvishwa/ticktrackerkdb) is a larger example of that approach. This browser is separate code, and the page cannot evaluate arbitrary q.
+`kdb/browser.q` serves `web/` and answers `mode`, `catalog`, `columns`, `rows`, and `subscribe` for the data page. The page is static. It draws the result with [AG Grid Community](https://www.ag-grid.com/) 32.3.3, which is MIT, Copyright (c) 2015-2024 AG GRID LTD. The permission notice shipped with the bundle is [web/vendor/ag-grid-community.MIT.txt](../web/vendor/ag-grid-community.MIT.txt). The enterprise edition is not included. The shape of the call, a JSON object with an id and a function name, follows the approach in KX's article [Single Page Applications and kdb+](https://kx.com/blog/single-page-applications-and-kdb-react/). [ticktrackerkdb](https://github.com/vvishwa/ticktrackerkdb) is a larger example of that approach. This browser is separate code, and the page cannot evaluate arbitrary q.
 
 ```bash
 q kdb/browser.q localhost:5010 hdb -p 5012
 ```
 
-Open `http://localhost:5012/`. Live and History are tabs on that page. Trade is `http://localhost:5012/order.html`. It quotes a pair, checks a limit or market order, and sends it only after the confirm box is checked. Cancel on that page closes one open order after a second click. Those calls are accepted from this machine and from other computers on its local network. The key needs **Modify Orders** and **Cancel/Close Orders**. Withdrawals are not on the page. The address subscribes to a tickerplant (`localhost:5010` when the address is omitted) and keeps the rows that arrive after the browser connects. The tickerplant does not replay earlier rows. The path loads that historical database onto the History tab. The table list shows row counts. On a live feed the page opens `trade` when that table already has rows, and each new row is pushed into the grid while Live is on. The chart above the grid plots those same rows: candles when the table has open, high, low, and close, bid and ask together on a quote table, or any other numeric column from the series menu. Find and the symbol box apply to the chart as well as the grid. The symbol box limits which pushed rows are shown. Find filters the rows already on the page. The row limit keeps the newest rows.
+Open `http://localhost:5012/`. Live and History are tabs on that page. The address subscribes to a tickerplant (`localhost:5010` when the address is omitted) and keeps the rows that arrive after the browser connects. The tickerplant does not replay earlier rows. The path loads that historical database onto the History tab. The table list shows row counts. On a live feed the page opens `trade` when that table already has rows, and each new row is pushed into the grid while Live is on. The chart above the grid plots those same rows: candles when the table has open, high, low, and close, bid and ask together on a quote table, or any other numeric column from the series menu. Find and the symbol box apply to the chart as well as the grid. The symbol box limits which pushed rows are shown. Find filters the rows already on the page. The row limit keeps the newest rows.
 
 ![BTC/USD and EUR/USD trade prices from a ten-minute live run, oldest at the left](images/browser-chart.svg)
 

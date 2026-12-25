@@ -486,66 +486,6 @@ button.danger { background: var(--down); }
 
 button:disabled { opacity: 0.45; cursor: default; }
 
-#place {
-  background: var(--elev-2);
-  color: var(--muted);
-  border: 1px solid var(--line);
-}
-
-#place.ready {
-  background: var(--accent);
-  color: #fff;
-  border-color: transparent;
-}
-
-.trade {
-  max-width: 980px;
-  margin: 0 auto;
-  padding: 16px 24px 40px;
-}
-
-.banner {
-  margin: 0 0 14px;
-  padding: 10px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--elev);
-}
-
-.banner.live {
-  background: rgba(239, 83, 80, 0.12);
-  border-color: rgba(239, 83, 80, 0.4);
-}
-
-.order-form {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 10px;
-  align-items: end;
-}
-
-.quote-line, .preview, .result {
-  margin: 12px 0;
-  color: var(--ink);
-  font-size: 14px;
-}
-
-.confirm-line { margin: 4px 0 12px; }
-
-.open-orders { margin-top: 22px; }
-
-.orders {
-  width: 100%;
-  border-collapse: collapse;
-}
-
-.orders th, .orders td {
-  text-align: left;
-  padding: 8px 8px 8px 0;
-  border-bottom: 1px solid var(--line);
-  font-size: 13px;
-}
-
 @media (max-width: 800px) {
   .shell { grid-template-columns: 1fr; }
   aside { border-right: 0; border-bottom: 1px solid var(--line); }

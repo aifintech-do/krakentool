@@ -7,7 +7,7 @@
 / Pass both so Live and History are tabs on one page.
 / No argument follows localhost:5010. An address follows that tickerplant.
 / A path loads a historical database. Pass both to serve live and history together.
-/ The page calls mode, catalog, columns, rows, dates, subscribe, quote, range, ordercheck, orderplace, openorders, and ordercancel. It cannot evaluate arbitrary q.
+/ The page calls mode, catalog, columns, rows, dates, and subscribe. It cannot evaluate arbitrary q.
 
 .ktb.dir:{
   p:ssr[string .z.f;"\\";"/"];
@@ -277,106 +277,7 @@ if[0<count .ktb.path;
 .ktb.s:{[x]
   $[-11h=type x; string x; 10h=type x; x; -10h=type x; enlist x; (abs type x) in 5 6 7 8 9h; string x; ""]
   };
-.ktb.bool:{[x] $[1h=abs type x; x; 0b]};
-.ktb.orderrun:{[payload]
-  if[not .ktb.local[]; '"orders are only accepted from this network"];
-  stamp:string[.z.w],"-",string["j"$.z.p];
-  path:"/tmp/kt-order-",stamp,".json";
-  out:path,".out";
-  script:path,".sh";
-  (hsym `$path) 0: enlist .j.j payload;
-  (hsym `$script) 0: ("#!/bin/sh";
-    "cd '",.ktb.here,"'";
-    "uv=${KRAKENTOOL_UV:-$HOME/.local/bin/uv}";
-    "\"$uv\" run python -m krakentool.orders ",path," >",out," 2>/tmp/kt-order.err";
-    "exit 0");
-  system "sh ",script;
-  lines:@[read0; hsym `$out; {()}];
-  @[system; "rm -f ",path," ",out," ",script; {}];
-  if[0=count lines; '"the order command returned nothing"];
-  parsed:@[.j.k; "\n" sv lines; {`}];
-  if[not 99h=type parsed; '"the order command returned an unreadable result"];
-  if[`ok in key parsed;
-    if[not .ktb.bool parsed`ok;
-      err:.ktb.errtext $[`error in key parsed; parsed`error; "order failed"];
-      'err
-     ]
-   ];
-  if[`result in key parsed; :parsed`result];
-  parsed
-  };
-.ktb.quote:{[spec]
-  if[not .ktb.local[]; '"orders are only accepted from this network"];
-  if[not 99h=type spec; '"expected a pair"];
-  if[not `pair in key spec; '"expected a pair"];
-  .ktb.orderrun `action`pair!("quote"; .ktb.s spec`pair)
-  };
-.ktb.keepbars:{[res]
-  if[not `candles in key res; :res];
-  system "l ",.ktb.here,"/kdb/save.q";
-  .kts.bars res`candles;
-  system "l ",.ktb.here,"/hdb";
-  `candles _ res
-  };
-.ktb.hdbRange:{[pair]
-  if[not .ktb.history; :()];
-  if[not `ohlcv1d in tables[]; :()];
-  s:.ktb.asSym pair;
-  dates:@[{[x] select date from ohlcv1d where sym=x}; s; {()}];
-  if[0=count dates; :()];
-  lastDate:max dates`date;
-  if[null lastDate; :()];
-  if[lastDate<.z.d-1; :()];
-  start:lastDate-364;
-  t:select low, high from ohlcv1d where date>=start, date<=lastDate, sym=s;
-  if[300>count t; :()];
-  `pair`low`high`days!(pair; min t`low; max t`high; count t)
-  };
-.ktb.pullRange:{[pair]
-  .ktb.keepbars .ktb.orderrun `action`pair!("range"; pair)
-  };
-.ktb.range:{[spec]
-  if[not .ktb.local[]; '"orders are only accepted from this network"];
-  if[not 99h=type spec; '"expected a pair"];
-  if[not `pair in key spec; '"expected a pair"];
-  pair:.ktb.s spec`pair;
-  cached:.ktb.hdbRange pair;
-  if[count cached; :cached];
-  .ktb.pullRange pair
-  };
-.ktb.savedaily:{[]
-  syms:();
-  if[`ohlc in tables[]; syms:syms,exec distinct sym from ohlc];
-  if[`trade in tables[]; syms:syms,exec distinct sym from trade];
-  syms:distinct syms,`$"DOGE/USD";
-  {.ktb.pullRange string x} each syms;
-  syms
-  };
-.ktb.ordercheck:{[spec]
-  if[not .ktb.local[]; '"orders are only accepted from this network"];
-  if[not 99h=type spec; '"expected an order"];
-  if[not all `pair`side`volume in key spec; '"expected a pair, side, and volume"];
-  .ktb.orderrun `action`pair`side`ordertype`volume`price`price2`displayvol`trigger!("check"; .ktb.s spec`pair; .ktb.s spec`side; .ktb.s $[`ordertype in key spec; spec`ordertype; "limit"]; .ktb.s spec`volume; .ktb.s $[`price in key spec; spec`price; ""]; .ktb.s $[`price2 in key spec; spec`price2; ""]; .ktb.s $[`displayvol in key spec; spec`displayvol; ""]; .ktb.s $[`trigger in key spec; spec`trigger; ""])
-  };
-.ktb.orderplace:{[spec]
-  if[not .ktb.local[]; '"orders are only accepted from this network"];
-  if[not 99h=type spec; '"expected an order"];
-  if[not 1b~.ktb.bool $[`confirm in key spec; spec`confirm; 0b]; '"confirm the order before it is sent"];
-  if[not all `pair`side`volume in key spec; '"expected a pair, side, and volume"];
-  .ktb.orderrun `action`pair`side`ordertype`volume`price`price2`displayvol`trigger`confirm!("place"; .ktb.s spec`pair; .ktb.s spec`side; .ktb.s $[`ordertype in key spec; spec`ordertype; "limit"]; .ktb.s spec`volume; .ktb.s $[`price in key spec; spec`price; ""]; .ktb.s $[`price2 in key spec; spec`price2; ""]; .ktb.s $[`displayvol in key spec; spec`displayvol; ""]; .ktb.s $[`trigger in key spec; spec`trigger; ""]; 1b)
-  };
-.ktb.openorders:{[ignored]
-  if[not .ktb.local[]; '"orders are only accepted from this network"];
-  .ktb.orderrun enlist[`action]!enlist "open"
-  };
-.ktb.ordercancel:{[spec]
-  if[not .ktb.local[]; '"orders are only accepted from this network"];
-  if[not 99h=type spec; '"expected an order id"];
-  if[not 1b~.ktb.bool $[`confirm in key spec; spec`confirm; 0b]; '"confirm the cancel before it is sent"];
-  if[not `txid in key spec; '"expected an order id"];
-  .ktb.orderrun `action`txid`confirm!("cancel"; .ktb.s spec`txid; 1b)
-  };
-.ktb.calls:`mode`catalog`columns`rows`dates`subscribe`quote`range`ordercheck`orderplace`openorders`ordercancel!(.ktb.mode;.ktb.catalog;.ktb.columns;.ktb.rows;.ktb.dates;.ktb.subscribe;.ktb.quote;.ktb.range;.ktb.ordercheck;.ktb.orderplace;.ktb.openorders;.ktb.ordercancel);
+.ktb.calls:`mode`catalog`columns`rows`dates`subscribe!(.ktb.mode;.ktb.catalog;.ktb.columns;.ktb.rows;.ktb.dates;.ktb.subscribe);
 .ktb.push:{[name;row]
   if[0=count .ktb.clients; :()];
   rec:first .ktb.plain enlist row;
